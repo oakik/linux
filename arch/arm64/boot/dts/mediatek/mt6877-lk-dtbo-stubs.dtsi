@@ -146,6 +146,11 @@
 			#size-cells = <0>;
 		};
 
+		mt_pmic_vfp_ldo_reg: mt-pmic-vfp-ldo-reg {
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
 		mt_pmic_vtp_ldo_reg: mt-pmic-vtp-ldo-reg {
 			#address-cells = <1>;
 			#size-cells = <0>;

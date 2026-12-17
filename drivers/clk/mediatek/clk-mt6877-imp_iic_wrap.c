@@ -27,9 +27,9 @@ static const struct mtk_gate_regs impc_cg_regs = {
 
 static const struct mtk_gate impc_clks[] = {
 	GATE_IMPC(CLK_IMPC_AP_CLOCK_I2C10, "impc_ap_clock_i2c10",
-			"fi2c_pseudo_ck"/* parent */, 0),
+			"ifrao_i2c_pseudo", 0),
 	GATE_IMPC(CLK_IMPC_AP_CLOCK_I2C11, "impc_ap_clock_i2c11",
-			"fi2c_pseudo_ck"/* parent */, 1),
+			"ifrao_i2c_pseudo", 1),
 };
 
 static const struct mtk_gate_regs impe_cg_regs = {

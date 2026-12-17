@@ -99,7 +99,14 @@ static const struct mtk_gate infra_ao_clks[] = {
 	GATE_IFRAO0(CLK_IFRAO_GCE, "ifrao_gce",  "axi_ck", 8),
 	GATE_IFRAO0(CLK_IFRAO_GCE2, "ifrao_gce2", "axi_ck", 9),
 	GATE_IFRAO0(CLK_IFRAO_THERM, "ifrao_therm", "axi_ck", 10),
-	GATE_IFRAO0(CLK_IFRAO_I2C_PSEUDO, "ifrao_i2c_pseudo", "i2c_ck", 11),
+	/*
+	 * Also gates the register interface of imp_iic_wrap_c (I2C10/I2C11,
+	 * the charger bus): reading that block with this gate off hangs the
+	 * bus. Keep it on.
+	 */
+	GATE_MTK_FLAGS(CLK_IFRAO_I2C_PSEUDO, "ifrao_i2c_pseudo", "i2c_ck",
+		       &ifrao0_cg_regs, 11, &mtk_clk_gate_ops_setclr,
+		       CLK_IS_CRITICAL),
 	GATE_IFRAO0(CLK_IFRAO_PWM_HCLK, "ifrao_pwm_hclk", "axi_ck", 15),
 	GATE_IFRAO0(CLK_IFRAO_PWM1, "ifrao_pwm1", "pwm_ck", 16),
 	GATE_IFRAO0(CLK_IFRAO_PWM2, "ifrao_pwm2", "pwm_ck", 17),

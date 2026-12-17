@@ -5,6 +5,8 @@
 #include <linux/moduleparam.h>
 #include <linux/reboot.h>
 #include <linux/string.h>
+#include <linux/clk.h>
+#include <linux/clk-provider.h>
 #include <linux/init.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -293,3 +295,54 @@ static int __init pissarro_pmic_report(void)
 	return 0;
 }
 late_initcall_sync(pissarro_pmic_report);
+
+/*
+ * Check one clock's hardware state, logging the name first (to the ramoops
+ * console), so a bus hang points at the culprit after the watchdog reset:
+ *   echo <clk name> > /sys/module/pissarro_mark/parameters/clk_probe
+ */
+static int clk_probe_set(const char *val, const struct kernel_param *kp)
+{
+	char name[64];
+	struct clk_hw *hw;
+	struct clk *clk;
+
+	strscpy(name, val, sizeof(name));
+	strim(name);
+	clk = __clk_lookup(name);
+	if (!clk)
+		return -ENOENT;
+	hw = __clk_get_hw(clk);
+	pr_emerg("pissarro: clk_probe %s ...\n", name);
+	pr_emerg("pissarro: clk_probe %s prepared=%d enabled=%d rate=%lu\n",
+		 name, clk_hw_is_prepared(hw), clk_hw_is_enabled(hw),
+		 clk_hw_get_rate(hw));
+	return 0;
+}
+
+static const struct kernel_param_ops clk_probe_ops = {
+	.set = clk_probe_set,
+};
+module_param_cb(clk_probe, &clk_probe_ops, NULL, 0200);
+
+/* echo <clk name> > .../clk_on: clk_prepare_enable() it (bring-up tests) */
+static int clk_on_set(const char *val, const struct kernel_param *kp)
+{
+	char name[64];
+	struct clk *clk;
+	int ret;
+
+	strscpy(name, val, sizeof(name));
+	strim(name);
+	clk = __clk_lookup(name);
+	if (!clk)
+		return -ENOENT;
+	ret = clk_prepare_enable(clk);
+	pr_emerg("pissarro: clk_on %s: %d\n", name, ret);
+	return ret;
+}
+
+static const struct kernel_param_ops clk_on_ops = {
+	.set = clk_on_set,
+};
+module_param_cb(clk_on, &clk_on_ops, NULL, 0200);

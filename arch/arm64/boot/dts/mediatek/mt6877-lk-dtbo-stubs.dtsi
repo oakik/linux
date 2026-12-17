@@ -221,15 +221,6 @@
 			#size-cells = <0>;
 		};
 
-		pio: pio {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			gpio-controller;
-			#gpio-cells = <2>;
-			interrupt-controller;
-			#interrupt-cells = <2>;
-		};
-
 		pissarro_charger: pissarro-charger {
 			#address-cells = <1>;
 			#size-cells = <0>;

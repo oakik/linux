@@ -33,6 +33,22 @@
 	status = "okay";
 };
 
+/*
+ * Battery fuel gauge, read-only here: /init uses its temperature to power
+ * the phone off if it gets hot, since nothing else in this kernel manages
+ * thermals or charging yet. LK leaves GPIO147/148 in I2C mode.
+ */
+&i2c9 {
+	clock-frequency = <100000>;
+	status = "okay";
+
+	/* named like the stock dtbo's node, so its overlay merges into it */
+	bq28z610@55 {
+		compatible = "ti,bq28z610";
+		reg = <0x55>;
+	};
+};
+
 &ssusb {
 	/* No Type-C / VBUS detection driver yet: device mode only. */
 	dr_mode = "peripheral";

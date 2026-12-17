@@ -33,6 +33,8 @@ static const struct mtk_gate mfgcfg_clks[] = {
 static const struct mtk_clk_desc mfgcfg_desc = {
 	.clks = mfgcfg_clks,
 	.num_clks = ARRAY_SIZE(mfgcfg_clks),
+	/* registers only respond with MFG_TOP (MFG1) powered */
+	.need_runtime_pm = true,
 };
 
 static const struct of_device_id of_match_clk_mt6877_mfgcfg[] = {

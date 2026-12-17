@@ -31,10 +31,25 @@ properties:
   '#clock-cells':
     const: 1
 
+  power-domains:
+    maxItems: 1
+
 required:
   - compatible
   - reg
   - '#clock-cells'
+
+allOf:
+  - if:
+      properties:
+        compatible:
+          const: mediatek,mt6877-mfgcfg
+    then:
+      required:
+        - power-domains
+    else:
+      properties:
+        power-domains: false
 
 additionalProperties: false
 

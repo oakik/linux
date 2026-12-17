@@ -6,6 +6,10 @@
 #include <linux/reboot.h>
 #include <linux/string.h>
 #include <linux/init.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <linux/notifier.h>
 #include <linux/pissarro_mark.h>
 #include <asm/early_ioremap.h>
@@ -113,6 +117,8 @@ module_param_cb(mark, &mark_ops, NULL, 0200);
 #define NONRST2_RECOVERY	BIT(1)
 #define NONRST2_BOOTLOADER	BIT(2)
 
+static int pissarro_rtc_mark_fastboot(void);
+
 static int reboot_to_set(const char *val, const struct kernel_param *kp)
 {
 	void __iomem *base;
@@ -125,6 +131,8 @@ static int reboot_to_set(const char *val, const struct kernel_param *kp)
 	else
 		return -EINVAL;
 
+	if (bit == NONRST2_BOOTLOADER)
+		pissarro_rtc_mark_fastboot();	/* what LK actually checks */
 	base = ioremap(RGU_BASE, 0x100);
 	if (!base)
 		return -ENOMEM;
@@ -196,3 +204,92 @@ static int __init pissarro_mark_init(void)
 	return register_reboot_notifier(&pissarro_kexec_wdt_nb);
 }
 late_initcall(pissarro_mark_init);
+
+/*
+ * PMIC (MT6359P) access through the PMIC wrapper's regmap, for bring-up:
+ *  - read-only peek:  echo 0x5b4 > /sys/module/pissarro_mark/parameters/pmic_read
+ *  - RTC fastboot flag for reboot_to=bootloader (what the vendor's
+ *    rtc_mark_fast() does): RTC_PDN1 bit 13, committed with WRTGR.
+ */
+#define MT6359_HWCID		0x0008
+#define MT6359_RTC_BBPU		0x0588
+#define MT6359_RTC_BBPU_CBUSY	BIT(6)
+#define MT6359_RTC_PDN1		0x05b4
+#define MT6359_RTC_PDN1_FASTBOOT BIT(13)
+#define MT6359_RTC_WRTGR	0x05c2
+
+static struct regmap *pissarro_pmic(void)
+{
+	struct device_node *np;
+	struct platform_device *pdev;
+	struct regmap *map = NULL;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,mt6877-pwrap");
+	if (!np)
+		return NULL;
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pdev)
+		return NULL;
+	map = dev_get_regmap(&pdev->dev, NULL);
+	put_device(&pdev->dev);
+	return map;
+}
+
+static int pmic_read_set(const char *val, const struct kernel_param *kp)
+{
+	struct regmap *map = pissarro_pmic();
+	unsigned int adr, v;
+	int ret;
+
+	ret = kstrtouint(val, 0, &adr);
+	if (ret)
+		return ret;
+	if (!map)
+		return -ENODEV;
+	ret = regmap_read(map, adr, &v);
+	pr_info("pissarro: pmic[%#06x] = %#06x (ret %d)\n", adr, v, ret);
+	return ret;
+}
+
+static const struct kernel_param_ops pmic_read_ops = {
+	.set = pmic_read_set,
+};
+module_param_cb(pmic_read, &pmic_read_ops, NULL, 0200);
+
+static int pissarro_rtc_mark_fastboot(void)
+{
+	struct regmap *map = pissarro_pmic();
+	unsigned int v;
+	int ret;
+
+	if (!map)
+		return -ENODEV;
+	ret = regmap_update_bits(map, MT6359_RTC_PDN1, MT6359_RTC_PDN1_FASTBOOT,
+				 MT6359_RTC_PDN1_FASTBOOT);
+	if (!ret)
+		ret = regmap_write(map, MT6359_RTC_WRTGR, 1);
+	if (!ret)
+		ret = regmap_read_poll_timeout(map, MT6359_RTC_BBPU, v,
+					       !(v & MT6359_RTC_BBPU_CBUSY),
+					       100, 100000);
+	regmap_read(map, MT6359_RTC_PDN1, &v);
+	pr_emerg("pissarro: RTC fastboot flag: ret %d, RTC_PDN1 %#x\n", ret, v);
+	return ret;
+}
+
+static int __init pissarro_pmic_report(void)
+{
+	struct regmap *map = pissarro_pmic();
+	unsigned int id = 0, pdn1 = 0;
+
+	if (!map) {
+		pr_info("pissarro: no PMIC regmap\n");
+		return 0;
+	}
+	regmap_read(map, MT6359_HWCID, &id);
+	regmap_read(map, MT6359_RTC_PDN1, &pdn1);
+	pr_info("pissarro: PMIC HWCID %#06x, RTC_PDN1 %#06x\n", id, pdn1);
+	return 0;
+}
+late_initcall_sync(pissarro_pmic_report);

@@ -19,12 +19,11 @@
 		#size-cells = <2>;
 		ranges;
 
-		/* ramoops area; LK passes the layout on the command line */
-		pstore@48090000 {
-			compatible = "mediatek,pstore";
-			reg = <0 0x48090000 0 0xe0000>;
-			no-map;
-		};
+		/*
+		 * No pstore node: LK reserves the ramoops area itself and passes
+		 * ramoops.mem_address/mem_size/... on the command line; a node
+		 * here fails LK's reserved_memory_conflict_check (fatal).
+		 */
 	};
 
 	/*
@@ -42,6 +41,17 @@
 		reg = <0 0x10006000 0 0x1000>;
 		interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 267 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	/*
+	 * LK (platform_fdt_scp, called from mt_boot.c:1000) looks up
+	 * compatible "mediatek,scp" and writes its status; without the node it
+	 * asserts. No mainline driver matches this bare compatible.
+	 */
+	scp@10500000 {
+		compatible = "mediatek,scp";
+		reg = <0 0x10500000 0 0x100000>;
+		status = "disabled";
 	};
 
 	adsp_common: adsp_common@10800000 {

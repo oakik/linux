@@ -188,3 +188,6 @@ DTC_FLAGS_mt7988a-bananapi-bpi-r4-2g5 := -@
 DTC_FLAGS_mt7988a-bananapi-bpi-r4-pro-4e := -@
 DTC_FLAGS_mt7988a-bananapi-bpi-r4-pro-8x := -@
 DTC_FLAGS_mt8395-radxa-nio-12l := -@
+dtb-$(CONFIG_ARCH_MEDIATEK) += mt6877-xiaomi-pissarro.dtb
+# LK applies the stock dtbo partition, which needs the __symbols__ node.
+DTC_FLAGS_mt6877-xiaomi-pissarro := -@

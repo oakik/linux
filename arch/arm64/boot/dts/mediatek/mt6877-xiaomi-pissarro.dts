@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Xiaomi Redmi Note 11 Pro+ 5G / Redmi Note 11 Pro 5G (China) / Xiaomi 11i
+ * (pissarro, pissarropro, pissarroin).
+ */
+
+/dts-v1/;
+
+#include "mt6877.dtsi"
+#include "mt6877-lk.dtsi"
+
+/ {
+	model = "Xiaomi Redmi Note 11 Pro+ 5G (pissarro)";
+	compatible = "xiaomi,pissarro", "mediatek,mt6877";
+	chassis-type = "handset";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:921600n8";
+	};
+
+	/* Placeholder; LK replaces it with the real DRAM layout. */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0x80000000>;
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&ssusb {
+	/* No Type-C / VBUS detection driver yet: device mode only. */
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	mediatek,u3p-dis-msk = <0x1>;
+	status = "okay";
+};
+
+&tphy {
+	status = "okay";
+};
+
+&u2port0 {
+	/* VBUS is not routed to the PHY comparator; force a valid session. */
+	mediatek,force-vbus-valid;
+};

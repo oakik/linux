@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Nodes the stock MT6877 LK bootloader requires in the DTB it is given.
+ * None of them bind a mainline driver.  Found by Ac1d1x's bring-up:
+ * without them LK panics (mt_boot.c:1003) or never jumps to the kernel.
+ * Board DTS files that use this must be built with symbols (-@) so LK
+ * can apply the stock dtbo partition.
+ */
+
+/ {
+	/* LK patches /chosen and expects a base bootargs property. */
+	chosen: chosen {
+		bootargs = "console=ttyS0,921600n8";
+		kaslr-seed = <0 0>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* ramoops area; LK passes the layout on the command line */
+		pstore@48090000 {
+			compatible = "mediatek,pstore";
+			reg = <0 0x48090000 0 0xe0000>;
+			no-map;
+		};
+	};
+
+	/*
+	 * LK's ADSP loader asserts without these.  Values, node names and
+	 * paths are the stock ones, as LK may look them up by path, so
+	 * they keep the vendor naming.  No mainline driver binds them.
+	 */
+	adsp_common: adsp_common@10800000 {
+		compatible = "mediatek,adsp_common";
+		reg = <0 0x1080b000 0 0x50>,
+		      <0 0x10806000 0 0x100>, <0 0x10806100 0 0x4>,
+		      <0 0x1080610c 0 0x4>, <0 0x1080b050 0 0x4>,
+		      <0 0x10807000 0 0x100>, <0 0x10807100 0 0x4>,
+		      <0 0x1080710c 0 0x4>, <0 0x1080b054 0 0x4>,
+		      <0 0x10808000 0 0x100>, <0 0x10808100 0 0x4>,
+		      <0 0x1080810c 0 0x4>, <0 0x1080b058 0 0x4>,
+		      <0 0x10809000 0 0x100>, <0 0x10809100 0 0x4>,
+		      <0 0x1080910c 0 0x4>, <0 0x1080b05c 0 0x4>;
+		reg-names = "cfg_secure",
+			    "mbox0_base", "mbox0_set", "mbox0_clr", "mbox0_init",
+			    "mbox1_base", "mbox1_set", "mbox1_clr", "mbox1_init",
+			    "mbox2_base", "mbox2_set", "mbox2_clr", "mbox2_init",
+			    "mbox3_base", "mbox3_set", "mbox3_clr", "mbox3_init";
+		interrupts = <GIC_SPI 538 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 539 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 540 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 541 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mbox0", "mbox1", "mbox2", "mbox3";
+		#mbox-cells = <1>;
+		adsp-rsv-ipidma-a = <0x200000>;
+		adsp-rsv-logger-a = <0x80000>;
+		adsp-rsv-dbg-dump-a = <0x80000>;
+		adsp-rsv-core-dump-a = <0x400>;
+		adsp-rsv-audio = <0x5c0000>;
+	};
+
+	adsp_core0@10820000 {
+		compatible = "mediatek,adsp_core_0";
+		reg = <0 0x10800000 0 0x6000>,
+		      <0 0x10840000 0 0x9000>,
+		      <0 0x10820000 0 0x8000>;
+		system = <0 0x56000000 0 0xa00000>;
+		interrupts = <GIC_SPI 532 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 534 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 536 IRQ_TYPE_LEVEL_HIGH>;
+		mboxes = <&adsp_common 0>, <&adsp_common 1>;
+	};
+};
+
+&{/soc} {
+	/* mt_boot.c:1003: "compatible: mediatek,sleep not found" */
+	sleep@10006000 {
+		compatible = "mediatek,sleep";
+		reg = <0 0x10006000 0 0x1000>;
+		interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 267 IRQ_TYPE_LEVEL_HIGH>;
+	};
+};
+
+#include "mt6877-lk-dtbo-stubs.dtsi"

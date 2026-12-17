@@ -32,6 +32,18 @@
 	 * paths are the stock ones, as LK may look them up by path, so
 	 * they keep the vendor naming.  No mainline driver binds them.
 	 */
+	/*
+	 * LK asserts (mt_boot.c) without this node. HyperOS LK looks it up by
+	 * compatible; the MIUI 12.5 LK on our phone by path ("/sleep not
+	 * found"), so it must sit at the root.
+	 */
+	sleep@10006000 {
+		compatible = "mediatek,sleep";
+		reg = <0 0x10006000 0 0x1000>;
+		interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 267 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
 	adsp_common: adsp_common@10800000 {
 		compatible = "mediatek,adsp_common";
 		reg = <0 0x1080b000 0 0x50>,
@@ -74,13 +86,5 @@
 	};
 };
 
-&{/soc} {
-	/* mt_boot.c:1003: "compatible: mediatek,sleep not found" */
-	sleep@10006000 {
-		compatible = "mediatek,sleep";
-		reg = <0 0x10006000 0 0x1000>;
-		interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_HIGH>,
-			     <GIC_SPI 267 IRQ_TYPE_LEVEL_HIGH>;
-	};
-};
+
 

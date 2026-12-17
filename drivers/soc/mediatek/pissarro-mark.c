@@ -20,10 +20,10 @@ static void __iomem *rgu;
 /*
  * A copy of the stage in DRAM, readable by the next kernel after a warm
  * reset (NONRST_REG is overwritten by the preloader before Linux runs).
- * End of LK's "minirdump" reservation (0x48170000, 64 KiB, no-map), which
- * nothing touches unless a vendor kernel crash-dumps. Uncached writes.
+ * Our own no-map reservation (mt6877-lk.dtsi); LK clears its "minirdump"
+ * area, which we used first. Uncached writes.
  */
-#define MARK_PHYS		0x4817fff0
+#define MARK_PHYS		0x4f000000
 #define MARK_MAGIC		0x50495353	/* "PISS" */
 
 static void __iomem *ram_mark;

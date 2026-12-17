@@ -20,6 +20,17 @@
 		ranges;
 
 		/*
+		 * DEBUG (bring-up): boot-stage breadcrumbs that survive a warm
+		 * reset (see drivers/soc/mediatek/pissarro-mark.c). Outside all of
+		 * LK's own reservations: LK rejects overlaps, and it clears some
+		 * of its areas (minirdump) on every boot.
+		 */
+		pissarro-mark@4f000000 {
+			reg = <0 0x4f000000 0 0x1000>;
+			no-map;
+		};
+
+		/*
 		 * No pstore node: LK reserves the ramoops area itself and passes
 		 * ramoops.mem_address/mem_size/... on the command line; a node
 		 * here fails LK's reserved_memory_conflict_check (fatal).

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * pissarro DTB for booting with the STOCK dtbo partition (e.g. fastboot boot
+ * from the Android slot): adds empty targets for the stock overlay's labels.
+ * The overlay still modifies &pio and &i2c0..&i2c11 (it enables some I2C
+ * buses and adds Xiaomi's devices); keep drivers for those devices out of
+ * the kernel. Prefer flashing our own dtbo with the plain pissarro DTB.
+ */
+
+#include "mt6877-xiaomi-pissarro.dts"
+#include "mt6877-lk-dtbo-stubs.dtsi"

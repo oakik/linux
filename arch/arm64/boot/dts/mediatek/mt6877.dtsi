@@ -207,14 +207,7 @@
 			status = "disabled";
 		};
 
-		/*
-		 * No i2cN labels for now: the stock dtbo that LK applies targets
-		 * &i2c0..&i2c11, enables some buses and adds Xiaomi's devices
-		 * (e.g. cirrus,cs35l41 on i2c7). Those labels stay on empty stubs
-		 * (mt6877-lk-dtbo-stubs.dtsi) until we ship our own dtbo; board
-		 * files refer to the controllers by path meanwhile.
-		 */
-		i2c@11280000 {
+		i2c10: i2c@11280000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11280000 0 0x1000>,
 			      <0 0x10220d00 0 0x80>;
@@ -228,7 +221,7 @@
 			status = "disabled";
 		};
 
-		i2c@11281000 {
+		i2c11: i2c@11281000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11281000 0 0x1000>,
 			      <0 0x10220d80 0 0x80>;
@@ -248,7 +241,7 @@
 			#clock-cells = <1>;
 		};
 
-		i2c@11cb0000 {
+		i2c3: i2c@11cb0000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11cb0000 0 0x1000>,
 			      <0 0x10220580 0 0x80>;
@@ -268,7 +261,7 @@
 			#clock-cells = <1>;
 		};
 
-		i2c@11d00000 {
+		i2c5: i2c@11d00000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d00000 0 0x1000>,
 			      <0 0x10220780 0 0x80>;
@@ -282,7 +275,7 @@
 			status = "disabled";
 		};
 
-		i2c@11d01000 {
+		i2c7: i2c@11d01000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d01000 0 0x1000>,
 			      <0 0x10220880 0 0x80>;
@@ -296,7 +289,7 @@
 			status = "disabled";
 		};
 
-		i2c@11d02000 {
+		i2c8: i2c@11d02000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d02000 0 0x1000>,
 			      <0 0x10220a00 0 0x80>;
@@ -310,7 +303,7 @@
 			status = "disabled";
 		};
 
-		i2c@11d03000 {
+		i2c9: i2c@11d03000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d03000 0 0x1000>,
 			      <0 0x10220b80 0 0x80>;
@@ -330,7 +323,7 @@
 			#clock-cells = <1>;
 		};
 
-		i2c@11d20000 {
+		i2c1: i2c@11d20000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d20000 0 0x1000>,
 			      <0 0x10220380 0 0x80>;
@@ -344,7 +337,7 @@
 			status = "disabled";
 		};
 
-		i2c@11d21000 {
+		i2c2: i2c@11d21000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d21000 0 0x1000>,
 			      <0 0x10220400 0 0x80>;
@@ -358,7 +351,7 @@
 			status = "disabled";
 		};
 
-		i2c@11d22000 {
+		i2c4: i2c@11d22000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11d22000 0 0x1000>,
 			      <0 0x10220600 0 0x80>;
@@ -378,7 +371,7 @@
 			#clock-cells = <1>;
 		};
 
-		i2c@11e00000 {
+		i2c0: i2c@11e00000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11e00000 0 0x1000>,
 			      <0 0x10220200 0 0x80>;
@@ -414,7 +407,7 @@
 			};
 		};
 
-		i2c@11f00000 {
+		i2c6: i2c@11f00000 {
 			compatible = "mediatek,mt6877-i2c";
 			reg = <0 0x11f00000 0 0x1000>,
 			      <0 0x10220800 0 0x80>;

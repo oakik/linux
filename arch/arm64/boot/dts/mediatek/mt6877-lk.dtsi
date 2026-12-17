@@ -84,4 +84,3 @@
 	};
 };
 
-#include "mt6877-lk-dtbo-stubs.dtsi"

@@ -2341,6 +2341,26 @@ static const struct pmic_wrapper_type pwrap_mt6873 = {
 	.init_soc_specific = NULL,
 };
 
+/*
+ * MT6877: PMIF SPI with the software channel (SWINF_2) at the MT8195
+ * offsets; command format, FSM and INIT_DONE bits match MediaTek's vendor
+ * "ARB_V3" driver for this SoC. The bootloader initializes the wrapper
+ * (INIT_DONE at 0x0 is set), so pwrap_init() is skipped. No INT1 setup:
+ * the vendor driver leaves those interrupt enables as they are.
+ */
+static const struct pmic_wrapper_type pwrap_mt6877 = {
+	.regs = mt8195_regs,
+	.type = PWRAP_MT8195,
+	.arb_en_all = 0x777f,
+	.int_en_all = 0,
+	.int1_en_all = 0,
+	.spi_w = PWRAP_MAN_CMD_SPI_WRITE,
+	.wdt_src = PWRAP_WDT_SRC_MASK_ALL,
+	.caps = PWRAP_CAP_ARB,
+	.init_reg_clock = pwrap_common_init_reg_clock,
+	.init_soc_specific = NULL,
+};
+
 static const struct pmic_wrapper_type pwrap_mt7622 = {
 	.regs = mt7622_regs,
 	.type = PWRAP_MT7622,
@@ -2451,6 +2471,7 @@ static const struct of_device_id of_pwrap_match_tbl[] = {
 	{ .compatible = "mediatek,mt6795-pwrap", .data = &pwrap_mt6795 },
 	{ .compatible = "mediatek,mt6797-pwrap", .data = &pwrap_mt6797 },
 	{ .compatible = "mediatek,mt6873-pwrap", .data = &pwrap_mt6873 },
+	{ .compatible = "mediatek,mt6877-pwrap", .data = &pwrap_mt6877 },
 	{ .compatible = "mediatek,mt7622-pwrap", .data = &pwrap_mt7622 },
 	{ .compatible = "mediatek,mt8135-pwrap", .data = &pwrap_mt8135 },
 	{ .compatible = "mediatek,mt8173-pwrap", .data = &pwrap_mt8173 },

@@ -36,6 +36,7 @@ properties:
               - mediatek,mt6795-pwrap
               - mediatek,mt6797-pwrap
               - mediatek,mt6873-pwrap
+              - mediatek,mt6877-pwrap
               - mediatek,mt7622-pwrap
               - mediatek,mt8135-pwrap
               - mediatek,mt8173-pwrap

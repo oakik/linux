@@ -7,7 +7,7 @@
 #include <asm/early_ioremap.h>
 
 #define RGU_BASE		0x10007000
-#define RGU_NONRST_REG2		0x24
+#define RGU_MARK_REG		0x20	/* NONRST_REG */
 #define MARK_MASK		0x00ff0000
 #define MARK_SHIFT		16
 
@@ -31,9 +31,9 @@ void pissarro_mark(unsigned int code)
 	if (!base)
 		return;
 
-	v = readl(base + RGU_NONRST_REG2);
+	v = readl(base + RGU_MARK_REG);
 	v = (v & ~MARK_MASK) | ((code << MARK_SHIFT) & MARK_MASK);
-	writel(v, base + RGU_NONRST_REG2);
+	writel(v, base + RGU_MARK_REG);
 	dsb(sy);
 
 	if (early)

@@ -2,7 +2,7 @@
 /*
  * DEBUG ONLY, not for upstream: boot-stage breadcrumbs for bring-up of the
  * Xiaomi pissarro (MT6877) without a UART. The stage code goes to bits
- * 23:16 of the RGU non-reset register 2, which survives a watchdog reset
+ * 23:16 of the RGU non-reset register, which survives a watchdog reset
  * and is printed by the preloader on the next boot.
  */
 #ifndef _LINUX_PISSARRO_MARK_H

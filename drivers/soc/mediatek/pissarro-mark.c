@@ -180,10 +180,19 @@ static struct notifier_block pissarro_kexec_wdt_nb = {
 
 static int __init pissarro_mark_init(void)
 {
+	void __iomem *p = ioremap(MARK_PHYS, 16);
+
 	if (prev_magic == MARK_MAGIC)
-		pr_info("pissarro: previous boot reached stage %#x\n", prev_code);
+		pr_info("pissarro: previous kernel reached stage %#x\n", prev_code);
 	else
-		pr_info("pissarro: no stage record from a previous boot\n");
+		pr_info("pissarro: no stage record from a previous kernel\n");
+	/* the shim's cell (MARK_PHYS + 8) is written on every LK boot */
+	if (p) {
+		if (readl(p + 8) == MARK_MAGIC)
+			pr_info("pissarro: shim reached stage %#x this boot\n", readl(p + 12));
+		writel(0, p + 8);
+		iounmap(p);
+	}
 	return register_reboot_notifier(&pissarro_kexec_wdt_nb);
 }
 late_initcall(pissarro_mark_init);

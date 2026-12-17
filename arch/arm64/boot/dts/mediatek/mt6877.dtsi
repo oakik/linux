@@ -93,11 +93,27 @@
 		};
 	};
 
+	/* 32 kHz clock from the MT6359 (vendor tree: 32000 Hz) */
+	clk32k: oscillator-32k {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32000>;
+		clock-output-names = "clk32k";
+	};
+
 	clk26m: oscillator-26m {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
 		clock-frequency = <26000000>;
 		clock-output-names = "clk26m";
+	};
+
+	/* on-chip ultra-low-power oscillator, feeds the PMIC wrapper and SPMI */
+	ulposc: oscillator-ulposc {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <260000000>;
+		clock-output-names = "ulposc";
 	};
 
 	psci {
@@ -545,6 +561,7 @@
 			compatible = "mediatek,mt6877-mfgcfg";
 			reg = <0 0x13fbf000 0 0x1000>;
 			#clock-cells = <1>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_MFG1>;
 		};
 	};
 };

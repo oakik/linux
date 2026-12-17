@@ -5,6 +5,8 @@
 #include <linux/moduleparam.h>
 #include <linux/reboot.h>
 #include <linux/string.h>
+#include <linux/init.h>
+#include <linux/notifier.h>
 #include <linux/pissarro_mark.h>
 #include <asm/early_ioremap.h>
 
@@ -15,12 +17,53 @@
 
 static void __iomem *rgu;
 
+/*
+ * A copy of the stage in DRAM, readable by the next kernel after a warm
+ * reset (NONRST_REG is overwritten by the preloader before Linux runs).
+ * End of LK's "minirdump" reservation (0x48170000, 64 KiB, no-map), which
+ * nothing touches unless a vendor kernel crash-dumps. Uncached writes.
+ */
+#define MARK_PHYS		0x4817fff0
+#define MARK_MAGIC		0x50495353	/* "PISS" */
+
+static void __iomem *ram_mark;
+static u32 prev_magic, prev_code;
+static bool prev_read;
+
+static void mark_ram(unsigned int code)
+{
+	void __iomem *p = ram_mark;
+	bool early = false;
+
+	if (!p) {
+		if (slab_is_available()) {
+			ram_mark = ioremap(MARK_PHYS, 16);
+			p = ram_mark;
+		} else {
+			p = early_ioremap(MARK_PHYS, 16);
+			early = true;
+		}
+	}
+	if (!p)
+		return;
+	if (!prev_read) {
+		prev_magic = readl(p);
+		prev_code = readl(p + 4);
+		prev_read = true;
+	}
+	writel(MARK_MAGIC, p);
+	writel(code, p + 4);
+	if (early)
+		early_iounmap(p, 16);
+}
+
 void pissarro_mark(unsigned int code)
 {
 	void __iomem *base = rgu;
 	bool early = false;
 	u32 v;
 
+	mark_ram(code);
 	if (!base) {
 		if (slab_is_available()) {
 			rgu = ioremap(RGU_BASE, 0x100);
@@ -97,3 +140,50 @@ static const struct kernel_param_ops reboot_to_ops = {
 	.set = reboot_to_set,
 };
 module_param_cb(reboot_to, &reboot_to_ops, NULL, 0200);
+
+/*
+ * kexec runs the reboot notifiers with SYS_RESTART, and the watchdog core
+ * then stops the watchdog: a kexec'ed kernel that hangs early would hang
+ * forever. Re-arm it after everyone else for "kexec reboot" only (normal
+ * power-off must stay off, the battery guard relies on it).
+ */
+#define RGU_WDT_MODE		0x00
+#define RGU_WDT_MODE_KEY	0x22000000
+#define RGU_WDT_MODE_EN		BIT(0)
+#define RGU_WDT_RST		0x08
+#define RGU_WDT_RST_RELOAD	0x1971
+
+static int pissarro_kexec_wdt(struct notifier_block *nb, unsigned long code, void *cmd)
+{
+	void __iomem *base;
+	u32 mode;
+
+	if (code != SYS_RESTART || !cmd || strcmp(cmd, "kexec reboot"))
+		return NOTIFY_DONE;
+	pissarro_mark(0x0e);	/* about to jump into the kexec'ed kernel */
+	base = ioremap(RGU_BASE, 0x100);
+	if (!base)
+		return NOTIFY_DONE;
+	mode = readl(base + RGU_WDT_MODE) & 0xffff;
+	writel(mode | RGU_WDT_MODE_EN | RGU_WDT_MODE_KEY, base + RGU_WDT_MODE);
+	writel(RGU_WDT_RST_RELOAD, base + RGU_WDT_RST);
+	pr_emerg("pissarro: watchdog re-armed for kexec (mode %#x)\n",
+		 readl(base + RGU_WDT_MODE));
+	iounmap(base);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block pissarro_kexec_wdt_nb = {
+	.notifier_call = pissarro_kexec_wdt,
+	.priority = INT_MIN,
+};
+
+static int __init pissarro_mark_init(void)
+{
+	if (prev_magic == MARK_MAGIC)
+		pr_info("pissarro: previous boot reached stage %#x\n", prev_code);
+	else
+		pr_info("pissarro: no stage record from a previous boot\n");
+	return register_reboot_notifier(&pissarro_kexec_wdt_nb);
+}
+late_initcall(pissarro_mark_init);

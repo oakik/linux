@@ -90,3 +90,11 @@ config MTK_SOCINFO
 	  manufacturer name, marketing name and soc name.
 
 endmenu
+
+config PISSARRO_BOOT_MARKS
+	bool "DEBUG: boot-stage breadcrumbs in the RGU (pissarro bring-up)"
+	depends on ARM64 && ARCH_MEDIATEK
+	help
+	  Write boot-stage codes to a watchdog register that survives a
+	  watchdog reset, for bring-up without a serial console. Not for
+	  upstream. Say N.

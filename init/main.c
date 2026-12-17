@@ -34,6 +34,7 @@
 #include <linux/nmi.h>
 #include <linux/percpu.h>
 #include <linux/kmod.h>
+#include <linux/pissarro_mark.h>
 #include <linux/kprobes.h>
 #include <linux/kmsan.h>
 #include <linux/ksysfs.h>
@@ -1117,6 +1118,7 @@ void start_kernel(void)
 	sort_main_extable();
 	trap_init();
 	mm_core_init();
+	pissarro_mark(0x20);
 	maple_tree_init();
 	poking_init();
 	ftrace_init();
@@ -1257,6 +1259,7 @@ void start_kernel(void)
 	kcsan_init();
 
 	/* Do the rest non-__init'ed, we're now alive */
+	pissarro_mark(0x21);
 	rest_init();
 
 	/*
@@ -1658,6 +1661,7 @@ static int __ref kernel_init(void *unused)
 	do_sysctl_args();
 
 	if (ramdisk_execute_command) {
+		pissarro_mark(0x32);
 		ret = run_init_process(ramdisk_execute_command);
 		if (!ret)
 			return 0;
@@ -1742,7 +1746,9 @@ static noinline void __init kernel_init_freeable(void)
 	padata_init();
 	page_alloc_init_late();
 
+	pissarro_mark(0x30);
 	do_basic_setup();
+	pissarro_mark(0x31);
 
 	kunit_run_all_tests();
 

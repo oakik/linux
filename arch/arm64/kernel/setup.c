@@ -30,6 +30,7 @@
 #include <linux/of_fdt.h>
 #include <linux/efi.h>
 #include <linux/psci.h>
+#include <linux/pissarro_mark.h>
 #include <linux/sched/task.h>
 #include <linux/scs.h>
 #include <linux/mm.h>
@@ -288,6 +289,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 
 	early_fixmap_init();
 	early_ioremap_init();
+	pissarro_mark(0x10);
 
 	setup_machine_fdt(__fdt_pointer);
 
@@ -332,6 +334,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	arm64_memblock_init();
 
 	paging_init();
+	pissarro_mark(0x11);
 
 	acpi_table_upgrade();
 

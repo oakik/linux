@@ -266,6 +266,28 @@
 			#clock-cells = <1>;
 		};
 
+		pwrap: pwrap@10026000 {
+			compatible = "mediatek,mt6877-pwrap";
+			reg = <0 0x10026000 0 0x1000>;
+			reg-names = "pwrap";
+			interrupts = <GIC_SPI 264 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&infracfg_ao CLK_IFRAO_PMIC_AP>,
+				 <&infracfg_ao CLK_IFRAO_PMIC_TMR>;
+			clock-names = "spi", "wrap";
+
+			/* MT6359P, initialized by the bootloader */
+			pmic: pmic {
+				compatible = "mediatek,mt6359";
+				interrupts-extended = <&pio 122 IRQ_TYPE_LEVEL_HIGH>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
+
+				/* filled in once the regulator setup is reviewed */
+				regulators {
+				};
+			};
+		};
+
 		uart0: serial@11002000 {
 			compatible = "mediatek,mt6877-uart", "mediatek,mt6577-uart";
 			reg = <0 0x11002000 0 0x1000>;

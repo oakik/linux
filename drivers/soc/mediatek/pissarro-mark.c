@@ -3,6 +3,8 @@
 #include <linux/io.h>
 #include <linux/mm.h>
 #include <linux/moduleparam.h>
+#include <linux/reboot.h>
+#include <linux/string.h>
 #include <linux/pissarro_mark.h>
 #include <asm/early_ioremap.h>
 
@@ -56,3 +58,42 @@ static const struct kernel_param_ops mark_ops = {
 	.set = mark_set,
 };
 module_param_cb(mark, &mark_ops, NULL, 0200);
+
+/*
+ * Reboot into fastboot without buttons, as MediaTek's vendor kernel does
+ * for "reboot bootloader": set bit 2 ("recovery": bit 1) of the RGU
+ * NONRST_REG2, which the preloader reads on the next boot, then restart.
+ * Untested whether this LK honours it without the RTC flag as well.
+ *   echo bootloader > /sys/module/pissarro_mark/parameters/reboot_to
+ */
+#define RGU_NONRST_REG2		0x24
+#define NONRST2_RECOVERY	BIT(1)
+#define NONRST2_BOOTLOADER	BIT(2)
+
+static int reboot_to_set(const char *val, const struct kernel_param *kp)
+{
+	void __iomem *base;
+	u32 bit;
+
+	if (sysfs_streq(val, "bootloader"))
+		bit = NONRST2_BOOTLOADER;
+	else if (sysfs_streq(val, "recovery"))
+		bit = NONRST2_RECOVERY;
+	else
+		return -EINVAL;
+
+	base = ioremap(RGU_BASE, 0x100);
+	if (!base)
+		return -ENOMEM;
+	writel(readl(base + RGU_NONRST_REG2) | bit, base + RGU_NONRST_REG2);
+	pr_emerg("pissarro: rebooting to %s (NONRST_REG2=%#x)\n", val,
+		 readl(base + RGU_NONRST_REG2));
+	iounmap(base);
+	kernel_restart(bit == NONRST2_BOOTLOADER ? "bootloader" : "recovery");
+	return 0;
+}
+
+static const struct kernel_param_ops reboot_to_ops = {
+	.set = reboot_to_set,
+};
+module_param_cb(reboot_to, &reboot_to_ops, NULL, 0200);

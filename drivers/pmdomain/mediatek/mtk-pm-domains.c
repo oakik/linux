@@ -694,6 +694,18 @@ static int scpsys_modem_sec_power_on(bool on)
 	return 0;
 }
 
+/* DEBUG (pissarro bring-up, not for upstream): show where power-on failed. */
+static void scpsys_debug_regs(struct scpsys_domain *pd, const char *stage)
+{
+	u32 ctl = 0, sta = 0, sta2 = 0;
+
+	regmap_read(pd->scpsys->base, pd->data->ctl_offs, &ctl);
+	regmap_read(pd->scpsys->base, pd->data->pwr_sta_offs, &sta);
+	regmap_read(pd->scpsys->base, pd->data->pwr_sta2nd_offs, &sta2);
+	dev_err(pd->scpsys->dev, "%s: power-on failed at %s: ctl=%#x sta=%#x sta2=%#x\n",
+		pd->data->name, stage, ctl, sta, sta2);
+}
+
 static int scpsys_power_on(struct generic_pm_domain *genpd)
 {
 	struct scpsys_domain *pd = container_of(genpd, struct scpsys_domain, genpd);
@@ -721,8 +733,10 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
 	else
 		ret = scpsys_ctl_pwrseq_on(pd);
 
-	if (ret)
+	if (ret) {
+		scpsys_debug_regs(pd, "pwrseq");
 		goto err_pwr_ack;
+	}
 
 	/*
 	 * In MT8189 mminfra power domain, the bus protect policy separates
@@ -748,13 +762,17 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
 	if (!MTK_SCPD_CAPS(pd, MTK_SCPD_SIMPLE_PWRSEQ) &&
 	    !MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_SECURE_PWRSEQ)) {
 		ret = scpsys_sram_enable(pd);
-		if (ret < 0)
+		if (ret < 0) {
+			scpsys_debug_regs(pd, "sram");
 			goto err_disable_subsys_clks;
+		}
 	}
 
 	ret = scpsys_bus_protect_disable(pd, 0);
-	if (ret < 0)
+	if (ret < 0) {
+		scpsys_debug_regs(pd, "bus_prot");
 		goto err_disable_sram;
+	}
 
 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_STRICT_BUS_PROTECTION)) {
 		ret = clk_bulk_prepare_enable(pd->num_subsys_clks,

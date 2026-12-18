@@ -30,6 +30,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x000>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu1: cpu@100 {
@@ -37,6 +39,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x100>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu2: cpu@200 {
@@ -44,6 +48,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x200>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu3: cpu@300 {
@@ -51,6 +57,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x300>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu4: cpu@400 {
@@ -58,6 +66,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x400>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu5: cpu@500 {
@@ -65,6 +75,8 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x500>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 0>;
+			#cooling-cells = <2>;
 		};
 
 		cpu6: cpu@600 {
@@ -72,6 +84,8 @@
 			compatible = "arm,cortex-a78";
 			reg = <0x600>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 1>;
+			#cooling-cells = <2>;
 		};
 
 		cpu7: cpu@700 {
@@ -79,6 +93,8 @@
 			compatible = "arm,cortex-a78";
 			reg = <0x700>;
 			enable-method = "psci";
+			performance-domains = <&cpufreq_mcupm 1>;
+			#cooling-cells = <2>;
 		};
 
 		cpu-map {
@@ -136,6 +152,25 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
+
+		/*
+		 * CPU DVFS: tables in CSRAM, commands to the MCUPM firmware on
+		 * its mailbox 1 (slot area) and the shared mailbox registers.
+		 */
+		cpufreq_mcupm: performance-controller@11bc00 {
+			compatible = "mediatek,mt6877-cpufreq-mcupm";
+			reg = <0 0x0011bc00 0 0x1400>,
+			      <0 0x0c55fba0 0 0xa0>,
+			      <0 0x0c562000 0 0x20>;
+			reg-names = "csram", "mbox", "mbox-ctrl";
+			#performance-domain-cells = <1>;
+			/*
+			 * Disabled until the driver is finished: the big
+			 * cluster's top OPP (2.5 GHz, CCI 1.7 GHz) hung the
+			 * phone on the first test; see docs/cpufreq.md.
+			 */
+			status = "disabled";
+		};
 
 		gic: interrupt-controller@c000000 {
 			compatible = "arm,gic-v3";

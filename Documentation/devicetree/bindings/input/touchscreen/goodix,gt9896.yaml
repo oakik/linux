@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/goodix,gt9896.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Goodix GT9896 touchscreen controller
+
+maintainers:
+  - oakik <368300529+oakik@users.noreply.github.com>
+
+description:
+  Goodix GT9896 I2C touchscreen controller with the "Yellowstone" register
+  layout. It reports coordinates in 1/8 pixel units, so touchscreen-size-x
+  and -y are eight times the panel resolution.
+
+allOf:
+  - $ref: touchscreen.yaml#
+
+properties:
+  compatible:
+    const: goodix,gt9896
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+
+  vdd-supply:
+    description: Analog power supply (3.3 V)
+
+  vddio-supply:
+    description: I/O power supply (1.8 V)
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - reset-gpios
+  - vdd-supply
+  - vddio-supply
+  - touchscreen-size-x
+  - touchscreen-size-y
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@5d {
+            compatible = "goodix,gt9896";
+            reg = <0x5d>;
+            interrupts-extended = <&pio 14 IRQ_TYPE_EDGE_FALLING>;
+            reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
+            vdd-supply = <&ldo2>;
+            vddio-supply = <&touch_vddio>;
+            touchscreen-size-x = <8640>;
+            touchscreen-size-y = <19200>;
+        };
+    };

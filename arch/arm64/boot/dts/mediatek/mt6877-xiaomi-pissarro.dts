@@ -212,3 +212,11 @@
 	/* VBUS is not routed to the PHY comparator; force a valid session. */
 	mediatek,force-vbus-valid;
 };
+
+/*
+ * Mali-G68 MC4. No mali-supply: VPROC2 (0.75 V) and VSRAM_MD are left on by
+ * the bootloader; with no OPP table Panfrost never changes clock or voltage.
+ */
+&gpu {
+	status = "okay";
+};

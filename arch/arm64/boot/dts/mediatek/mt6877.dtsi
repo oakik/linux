@@ -680,6 +680,39 @@
 			status = "disabled";
 		};
 
+		/* GPU PLLs; reachable only with the GPU domains up */
+		mfgpll: clock-controller@13fa0000 {
+			compatible = "mediatek,mt6877-mfgpll";
+			reg = <0 0x13fa0000 0 0xe00>;
+			#clock-cells = <1>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_MFG1>;
+		};
+
+		gpu: gpu@13000000 {
+			compatible = "mediatek,mt6877-mali", "arm,mali-valhall-jm";
+			reg = <0 0x13000000 0 0x4000>;
+			interrupts = <GIC_SPI 455 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 454 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 453 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "job", "mmu", "gpu";
+			clocks = <&mfgcfg CLK_MFGCFG_BG3D>;
+			/*
+			 * GPU on MFGPLL1 at a fixed 670 MHz: the vendor table
+			 * signs this off at 0.65 V; the rail the bootloader
+			 * leaves on is 0.75 V (890 MHz there).
+			 */
+			assigned-clocks = <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
+					  <&mfgpll CLK_MFG_AO_MFGPLL1>;
+			assigned-clock-parents = <&topckgen CLK_TOP_MFGPLL1>;
+			assigned-clock-rates = <0>, <670000000>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_MFG2>,
+					<&spm MT6877_POWER_DOMAIN_MFG3>,
+					<&spm MT6877_POWER_DOMAIN_MFG4>,
+					<&spm MT6877_POWER_DOMAIN_MFG5>;
+			power-domain-names = "core0", "core1", "core2", "core3";
+			status = "disabled";
+		};
+
 		mfgcfg: clock-controller@13fbf000 {
 			compatible = "mediatek,mt6877-mfgcfg";
 			reg = <0 0x13fbf000 0 0x1000>;

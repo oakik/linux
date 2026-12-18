@@ -6,8 +6,11 @@
 
 /dts-v1/;
 
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 #include "mt6877.dtsi"
 #include "mt6877-lk.dtsi"
+#include "mt6877-pinfunc.h"
 
 / {
 	model = "Xiaomi Redmi Note 11 Pro+ 5G (pissarro)";
@@ -26,6 +29,21 @@
 	memory@40000000 {
 		device_type = "memory";
 		reg = <0 0x40000000 0 0x80000000>;
+	};
+
+	/*
+	 * Load switch for the touch controller's 1.8 V I/O supply, fed from
+	 * the MT6359P VIO18 rail (left on by LK, no mainline driver yet).
+	 */
+	touch_vddio: regulator-touch-vddio {
+		compatible = "regulator-fixed";
+		regulator-name = "touch-vddio";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pio 110 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_vddio_pins>;
 	};
 };
 
@@ -49,23 +67,133 @@
 	};
 };
 
-/*
- * Touch controller bus (GT9896 at 0x5d, see docs/touch.md). LK leaves
- * GPIO64/65 in I2C mode. No driver yet: enabled for bring-up scans.
- */
+/* Touch controller (see docs/touch.md). LK leaves GPIO64/65 in I2C mode. */
 &i2c0 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt9896";
+		reg = <0x5d>;
+		interrupts-extended = <&pio 14 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&mt6360_ldo2>;
+		vddio-supply = <&touch_vddio>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+
+		/* the controller reports 1/8 pixel units */
+		touchscreen-size-x = <8640>;
+		touchscreen-size-y = <19200>;
+	};
 };
 
 /*
- * MT6360 sub-PMIC bus (charger, LDOs incl. the touch 3.3 V, Type-C). LK
- * leaves GPIO132/133 in I2C mode. No MT6360 driver yet: bus for read-only
- * bring-up checks.
+ * MT6360 sub-PMIC. Only LDO2 (the touch controller's 3.3 V "VTP") is
+ * described: regulators without a node get no constraints and are never
+ * touched. Its charger and Type-C drivers are configured out; charging
+ * stays as the hardware and LK set it up.
  */
 &i2c5 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	pmic@34 {
+		compatible = "mediatek,mt6360";
+		reg = <0x34>;
+		interrupts-extended = <&pio 3 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-names = "IRQB";
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&mt6360_pins>;
+
+		regulator {
+			compatible = "mediatek,mt6360-regulator";
+
+			mt6360_ldo2: ldo2 {
+				regulator-name = "vtp";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+		};
+	};
+};
+
+&pio {
+	mt6360_pins: mt6360-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	touch_pins: touch-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO14__FUNC_GPIO14>;
+			input-enable;
+			bias-disable;	/* driven by the chip, as the vendor DT */
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO15__FUNC_GPIO15>;
+			output-low;
+		};
+	};
+
+	panel_pins: panel-pins {
+		pins-reset {
+			pinmux = <PINMUX_GPIO40__FUNC_GPIO40>;
+			output-high;
+		};
+
+		pins-vddi {
+			pinmux = <PINMUX_GPIO108__FUNC_GPIO108>;
+			output-high;
+		};
+	};
+
+	touch_vddio_pins: touch-vddio-pins {
+		pins-en {
+			pinmux = <PINMUX_GPIO110__FUNC_GPIO110>;
+			output-low;
+		};
+	};
+};
+
+&mipi_tx0 {
+	status = "okay";
+};
+
+&disp_dsi0 {
+	status = "okay";
+
+	/*
+	 * This phone has one of two panels (k16_38_0c_0a or _0e_0b); LK
+	 * names it on the command line. This one is 0c_0a.
+	 */
+	panel@0 {
+		compatible = "xiaomi,k16-38-0c-0a";
+		reg = <0>;
+		reset-gpios = <&pio 40 GPIO_ACTIVE_LOW>;
+		vddi-enable-gpios = <&pio 108 GPIO_ACTIVE_HIGH>;
+		/* vci (MT6359 VIBR, 3.0 V) is left on by LK; no driver yet */
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_pins>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+
+	port {
+		dsi0_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
 };
 
 &ssusb {

@@ -561,6 +561,125 @@
 			#clock-cells = <1>;
 		};
 
+		mipi_tx0: dsi-phy@11e50000 {
+			compatible = "mediatek,mt6877-mipi-tx", "mediatek,mt8183-mipi-tx";
+			reg = <0 0x11e50000 0 0x1000>;
+			clocks = <&clk26m>;
+			#clock-cells = <0>;
+			#phy-cells = <0>;
+			clock-output-names = "mipi_tx0_pll";
+			status = "disabled";
+		};
+
+		mmsys: syscon@14000000 {
+			compatible = "mediatek,mt6877-mmsys", "syscon";
+			reg = <0 0x14000000 0 0x1000>;
+			#clock-cells = <1>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		mutex: mutex@14001000 {
+			compatible = "mediatek,mt6877-disp-mutex";
+			reg = <0 0x14001000 0 0x1000>;
+			interrupts = <GIC_SPI 297 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_MUTEX0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		ovl0: ovl@14005000 {
+			compatible = "mediatek,mt6877-disp-ovl", "mediatek,mt8192-disp-ovl";
+			reg = <0 0x14005000 0 0x1000>;
+			interrupts = <GIC_SPI 299 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_OVL0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		rdma0: rdma@14007000 {
+			compatible = "mediatek,mt6877-disp-rdma", "mediatek,mt8183-disp-rdma";
+			reg = <0 0x14007000 0 0x1000>;
+			interrupts = <GIC_SPI 301 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_RDMA0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+			mediatek,rdma-fifo-size = <5120>;
+		};
+
+		color0: color@14009000 {
+			compatible = "mediatek,mt6877-disp-color", "mediatek,mt8173-disp-color";
+			reg = <0 0x14009000 0 0x1000>;
+			interrupts = <GIC_SPI 303 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_COLOR0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		/*
+		 * MT6877 has CCORR0 (0x1400b000) and then CCORR1 in the fixed
+		 * pipe; the DRM pipe drives CCORR1 as its CCORR and leaves
+		 * CCORR0 in relay.
+		 */
+		ccorr1: ccorr@1400a000 {
+			compatible = "mediatek,mt6877-disp-ccorr", "mediatek,mt8192-disp-ccorr";
+			reg = <0 0x1400a000 0 0x1000>;
+			interrupts = <GIC_SPI 305 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_CCORR1>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		aal0: aal@1400c000 {
+			compatible = "mediatek,mt6877-disp-aal", "mediatek,mt8183-disp-aal";
+			reg = <0 0x1400c000 0 0x1000>;
+			interrupts = <GIC_SPI 306 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_AAL0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		gamma0: gamma@1400d000 {
+			compatible = "mediatek,mt6877-disp-gamma", "mediatek,mt8183-disp-gamma";
+			reg = <0 0x1400d000 0 0x1000>;
+			interrupts = <GIC_SPI 307 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_GAMMA0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		postmask0: postmask@1400e000 {
+			compatible = "mediatek,mt6877-disp-postmask", "mediatek,mt8192-disp-postmask";
+			reg = <0 0x1400e000 0 0x1000>;
+			interrupts = <GIC_SPI 308 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_POSTMASK0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		dither0: dither@1400f000 {
+			compatible = "mediatek,mt6877-disp-dither", "mediatek,mt8183-disp-dither";
+			reg = <0 0x1400f000 0 0x1000>;
+			interrupts = <GIC_SPI 309 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_DITHER0>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		dsc0: dsc@14012000 {
+			compatible = "mediatek,mt6877-disp-dsc";
+			reg = <0 0x14012000 0 0x1000>;
+			interrupts = <GIC_SPI 312 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_DSC_WRAP>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
+		disp_dsi0: dsi@14013000 {
+			compatible = "mediatek,mt6877-dsi";
+			reg = <0 0x14013000 0 0x1000>;
+			interrupts = <GIC_SPI 313 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DSI0>,
+				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
+				 <&mipi_tx0>;
+			clock-names = "engine", "digital", "hs";
+			phys = <&mipi_tx0>;
+			phy-names = "dphy";
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		mfgcfg: clock-controller@13fbf000 {
 			compatible = "mediatek,mt6877-mfgcfg";
 			reg = <0 0x13fbf000 0 0x1000>;

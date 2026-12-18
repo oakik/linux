@@ -704,7 +704,7 @@
 			assigned-clocks = <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
 					  <&mfgpll CLK_MFG_AO_MFGPLL1>;
 			assigned-clock-parents = <&topckgen CLK_TOP_MFGPLL1>;
-			assigned-clock-rates = <0>, <670000000>;
+			assigned-clock-rates = <0>, <385000000>;
 			power-domains = <&spm MT6877_POWER_DOMAIN_MFG2>,
 					<&spm MT6877_POWER_DOMAIN_MFG3>,
 					<&spm MT6877_POWER_DOMAIN_MFG4>,

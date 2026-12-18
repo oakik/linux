@@ -129,6 +129,15 @@ config ARM_MEDIATEK_CPUFREQ
 	help
 	  This adds the CPUFreq driver support for MediaTek SoCs.
 
+config ARM_MEDIATEK_CPUFREQ_MCUPM
+	tristate "MediaTek hybrid (MCUPM) CPU DVFS"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on OF
+	help
+	  CPU frequency scaling for MediaTek SoCs such as the MT6877 where the
+	  MCUPM co-processor firmware changes the CPU frequencies and voltages
+	  and Linux publishes the OPP tables and requests an OPP per cluster.
+
 config ARM_MEDIATEK_CPUFREQ_HW
 	tristate "MediaTek CPUFreq HW driver"
 	depends on ARCH_MEDIATEK || COMPILE_TEST

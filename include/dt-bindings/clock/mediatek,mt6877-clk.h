@@ -373,4 +373,12 @@
 #define CLK_MM_DSI0_DSI_CK_DOMAIN          24
 #define CLK_MM_DISP_26M                    25
 
+/* MFG_AO (GPU PLLs, mediatek,mt6877-mfgpll) */
+#define CLK_MFG_AO_MFGPLL1				0
+#define CLK_MFG_AO_MFGPLL4				1
+#define CLK_MFG_AO_NR_CLK				2
+
+/* MFGCFG */
+#define CLK_MFGCFG_BG3D					0
+
 #endif /* _DT_BINDINGS_CLK_MT6877_H */

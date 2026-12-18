@@ -7,6 +7,7 @@
  *   STA 0x00, SET 0x04, CLR 0x08, bit 0.
  */
 
+#include <dt-bindings/clock/mediatek,mt6877-clk.h>
 #include <linux/clk-provider.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -15,7 +16,6 @@
 #include "clk-mtk.h"
 
 /* Local binding IDs; the MFG config block is a separate clock provider. */
-#define CLK_MFGCFG_BG3D		0
 #define CLK_MFGCFG_NR_CLK	1
 
 static const struct mtk_gate_regs mfgcfg_cg_regs = {

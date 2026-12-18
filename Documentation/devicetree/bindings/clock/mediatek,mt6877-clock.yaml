@@ -24,6 +24,7 @@ properties:
       - mediatek,mt6877-imp-iic-wrap-w
       - mediatek,mt6877-imp-iic-wrap-ws
       - mediatek,mt6877-mfgcfg
+      - mediatek,mt6877-mfgpll
 
   reg:
     maxItems: 1
@@ -43,7 +44,9 @@ allOf:
   - if:
       properties:
         compatible:
-          const: mediatek,mt6877-mfgcfg
+          enum:
+            - mediatek,mt6877-mfgcfg
+            - mediatek,mt6877-mfgpll
     then:
       required:
         - power-domains

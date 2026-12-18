@@ -18,6 +18,7 @@
 #include <video/mipi_display.h>
 #include <video/videomode.h>
 
+#include <drm/display/drm_dsc.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
@@ -71,11 +72,12 @@
 
 #define DSI_PSCTRL		0x1c
 #define DSI_PS_WC			GENMASK(13, 0)
-#define DSI_PS_SEL			GENMASK(17, 16)
+#define DSI_PS_SEL			GENMASK(18, 16)
 #define PACKED_PS_16BIT_RGB565		0
 #define PACKED_PS_18BIT_RGB666		1
 #define LOOSELY_PS_24BIT_RGB666		2
 #define PACKED_PS_24BIT_RGB888		3
+#define COMPRESSED_PS			5
 
 #define DSI_VSA_NL		0x20
 #define DSI_VBP_NL		0x24
@@ -198,6 +200,7 @@ struct mtk_dsi_driver_data {
 	bool has_size_ctl;
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
+	bool mt6877_timing;
 };
 
 struct mtk_dsi {
@@ -219,6 +222,8 @@ struct mtk_dsi {
 
 	unsigned long mode_flags;
 	enum mipi_dsi_pixel_format format;
+	const struct drm_dsc_config *dsc;
+	unsigned long hs_rate;
 	unsigned int lanes;
 	struct videomode vm;
 	struct mtk_phy_timing phy_timing;
@@ -253,22 +258,46 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 	u32 data_rate_mhz = DIV_ROUND_UP(dsi->data_rate, HZ_PER_MHZ);
 	struct mtk_phy_timing *timing = &dsi->phy_timing;
 
-	timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
-	timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
-	timing->da_hs_zero = (170 * data_rate_mhz + 10 * 1000) / 8000 + 1 -
-			     timing->da_hs_prepare;
-	timing->da_hs_trail = timing->da_hs_prepare + 1;
+	if (dsi->driver_data->mt6877_timing) {
+		/* MT6877 formulas, from the MediaTek vendor driver */
+		u32 ui = 1000 / data_rate_mhz + 1;
+		u32 cycle_time = 8000 / data_rate_mhz + 1;
 
-	timing->ta_go = 4 * timing->lpx - 2;
-	timing->ta_sure = timing->lpx + 2;
-	timing->ta_get = 4 * timing->lpx;
-	timing->da_hs_exit = 2 * timing->lpx + 1;
+		timing->lpx = data_rate_mhz * 75 / 8000 + 1;
+		timing->da_hs_prepare = (64 + 5 * ui) / cycle_time + 1;
+		timing->da_hs_zero = (200 + 10 * ui) / cycle_time;
+		if (timing->da_hs_zero > timing->da_hs_prepare)
+			timing->da_hs_zero -= timing->da_hs_prepare;
+		timing->da_hs_trail = (4 * ui + 80) * data_rate_mhz / 8000 + 1;
 
-	timing->clk_hs_prepare = 70 * data_rate_mhz / (8 * 1000);
-	timing->clk_hs_post = timing->clk_hs_prepare + 8;
-	timing->clk_hs_trail = timing->clk_hs_prepare;
-	timing->clk_hs_zero = timing->clk_hs_trail * 4;
-	timing->clk_hs_exit = 2 * timing->clk_hs_trail;
+		timing->ta_get = 5 * timing->lpx;
+		timing->ta_sure = 3 * timing->lpx / 2;
+		timing->ta_go = 4 * timing->lpx;
+		timing->da_hs_exit = 2 * timing->lpx;
+
+		timing->clk_hs_zero = 400 / cycle_time;
+		timing->clk_hs_trail = 100 * data_rate_mhz / 8000 + 1;
+		timing->clk_hs_prepare = 80 * data_rate_mhz / 8000;
+		timing->clk_hs_exit = 2 * timing->lpx;
+		timing->clk_hs_post = (96 + 52 * ui) / cycle_time;
+	} else {
+		timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
+		timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
+		timing->da_hs_zero = (170 * data_rate_mhz + 10 * 1000) / 8000 + 1 -
+				     timing->da_hs_prepare;
+		timing->da_hs_trail = timing->da_hs_prepare + 1;
+
+		timing->ta_go = 4 * timing->lpx - 2;
+		timing->ta_sure = timing->lpx + 2;
+		timing->ta_get = 4 * timing->lpx;
+		timing->da_hs_exit = 2 * timing->lpx + 1;
+
+		timing->clk_hs_prepare = 70 * data_rate_mhz / (8 * 1000);
+		timing->clk_hs_post = timing->clk_hs_prepare + 8;
+		timing->clk_hs_trail = timing->clk_hs_prepare;
+		timing->clk_hs_zero = timing->clk_hs_trail * 4;
+		timing->clk_hs_exit = 2 * timing->clk_hs_trail;
+	}
 
 	timcon0 = FIELD_PREP(LPX, timing->lpx) |
 		  FIELD_PREP(HS_PREP, timing->da_hs_prepare) |
@@ -406,6 +435,14 @@ static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
 	else
 		dsi_buf_bpp = 3;
 
+	if (dsi->dsc) {
+		/* compressed stream: bytes per line at the DSC output rate */
+		ps_wc = FIELD_PREP(DSI_PS_WC, dsi->vm.hactive *
+				   (dsi->dsc->bits_per_pixel >> 4) / 8);
+		ps_val = ps_wc | FIELD_PREP(DSI_PS_SEL, COMPRESSED_PS);
+		goto write;
+	}
+
 	/* Word count */
 	ps_wc = FIELD_PREP(DSI_PS_WC, dsi->vm.hactive * dsi_buf_bpp);
 	ps_val = ps_wc;
@@ -428,6 +465,7 @@ static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
 		break;
 	}
 
+write:
 	if (config_vact) {
 		vact_nl = FIELD_PREP(VACT_NL, dsi->vm.vactive);
 		writel(vact_nl, dsi->regs + DSI_VACT_NL);
@@ -578,15 +616,28 @@ static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 	writel(vm->vfront_porch, dsi->regs + DSI_VFP_NL);
 	writel(vm->vactive, dsi->regs + DSI_VACT_NL);
 
-	if (dsi->driver_data->has_size_ctl)
-		writel(FIELD_PREP(DSI_HEIGHT, vm->vactive) |
-			FIELD_PREP(DSI_WIDTH, vm->hactive),
-			dsi->regs + DSI_SIZE_CON);
+	if (dsi->driver_data->has_size_ctl) {
+		u32 width = vm->hactive;
 
-	if (dsi->driver_data->support_per_frame_lp)
+		/* with DSC the width is counted in 3-byte units of the stream */
+		if (dsi->dsc)
+			width = vm->hactive * (dsi->dsc->bits_per_pixel >> 4) / 24;
+
+		writel(FIELD_PREP(DSI_HEIGHT, vm->vactive) |
+			FIELD_PREP(DSI_WIDTH, width),
+			dsi->regs + DSI_SIZE_CON);
+	}
+
+	if (dsi->driver_data->mt6877_timing) {
+		/* MT6877 vendor formulas for burst/pulse video mode */
+		writel(ALIGN(vm->hsync_len * 3 - 10, 4), dsi->regs + DSI_HSA_WC);
+		writel(ALIGN(vm->hback_porch * 3 - 10, 4), dsi->regs + DSI_HBP_WC);
+		writel(ALIGN(vm->hfront_porch * 3 - 12, 4), dsi->regs + DSI_HFP_WC);
+	} else if (dsi->driver_data->support_per_frame_lp) {
 		mtk_dsi_config_vdo_timing_per_frame_lp(dsi);
-	else
+	} else {
 		mtk_dsi_config_vdo_timing_per_line_lp(dsi);
+	}
 
 	mtk_dsi_ps_control(dsi, false);
 }
@@ -710,8 +761,14 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	}
 	bit_per_pixel = ret;
 
+	if (dsi->dsc)
+		bit_per_pixel = dsi->dsc->bits_per_pixel >> 4;
+
 	dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
 					  dsi->lanes);
+	/* a panel may ask for a faster link than the pixel rate needs */
+	if (dsi->hs_rate > dsi->data_rate)
+		dsi->data_rate = dsi->hs_rate;
 
 	ret = clk_set_rate(dsi->hs_clk, dsi->data_rate);
 	if (ret < 0) {
@@ -887,6 +944,9 @@ mtk_dsi_bridge_mode_valid(struct drm_bridge *bridge,
 	if (bpp < 0)
 		return MODE_ERROR;
 
+	if (dsi->dsc)
+		bpp = dsi->dsc->bits_per_pixel >> 4;
+
 	if (mode->clock * bpp / dsi->lanes > 1500000)
 		return MODE_CLOCK_HIGH;
 
@@ -1005,6 +1065,8 @@ static int mtk_dsi_host_attach(struct mipi_dsi_host *host,
 	dsi->lanes = device->lanes;
 	dsi->format = device->format;
 	dsi->mode_flags = device->mode_flags;
+	dsi->dsc = device->dsc;
+	dsi->hs_rate = device->hs_rate;
 	dsi->next_bridge = devm_drm_of_get_bridge(dev, dev->of_node, 1, 0);
 	if (IS_ERR(dsi->next_bridge)) {
 		ret = PTR_ERR(dsi->next_bridge);
@@ -1145,7 +1207,15 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	int ret, i;
 
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
-	if (dsi_mode & MODE) {
+	if ((dsi_mode & MODE) && !dsi->enabled) {
+		/*
+		 * Video mode left running by the bootloader: panel setup
+		 * happens before our first frame, so just take over in
+		 * command mode.
+		 */
+		mtk_dsi_set_cmd_mode(dsi);
+		dsi_mode &= ~MODE;
+	} else if (dsi_mode & MODE) {
 		mtk_dsi_stop(dsi);
 		ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
 		if (ret)
@@ -1294,6 +1364,14 @@ static const struct mtk_dsi_driver_data mt2701_dsi_driver_data = {
 	.reg_shadow_dbg_off = 0x190
 };
 
+static const struct mtk_dsi_driver_data mt6877_dsi_driver_data = {
+	.reg_cmdq_off = 0x200,
+	.reg_vm_cmd_off = 0x130,
+	.reg_shadow_dbg_off = 0x190,
+	.has_size_ctl = true,
+	.mt6877_timing = true,
+};
+
 static const struct mtk_dsi_driver_data mt8183_dsi_driver_data = {
 	.reg_cmdq_off = 0x200,
 	.reg_vm_cmd_off = 0x130,
@@ -1324,6 +1402,7 @@ static const struct of_device_id mtk_dsi_of_match[] = {
 	{ .compatible = "mediatek,mt2701-dsi", .data = &mt2701_dsi_driver_data },
 	{ .compatible = "mediatek,mt8167-dsi", .data = &mt2701_dsi_driver_data },
 	{ .compatible = "mediatek,mt8173-dsi", .data = &mt8173_dsi_driver_data },
+	{ .compatible = "mediatek,mt6877-dsi", .data = &mt6877_dsi_driver_data },
 	{ .compatible = "mediatek,mt8183-dsi", .data = &mt8183_dsi_driver_data },
 	{ .compatible = "mediatek,mt8186-dsi", .data = &mt8186_dsi_driver_data },
 	{ .compatible = "mediatek,mt8188-dsi", .data = &mt8188_dsi_driver_data },

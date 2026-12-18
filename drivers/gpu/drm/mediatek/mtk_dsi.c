@@ -1028,6 +1028,35 @@ unsigned int mtk_dsi_encoder_index(struct device *dev)
 	return encoder_index;
 }
 
+/*
+ * A bootloader may leave the panel streaming in video mode. Stop it at a
+ * frame boundary while its pipe is still intact: once the CRTC reprograms
+ * the pipe, the DSI starves mid-frame and cannot send commands afterwards.
+ */
+static void mtk_dsi_takeover(struct mtk_dsi *dsi)
+{
+	u32 val;
+
+	if (clk_prepare_enable(dsi->engine_clk))
+		return;
+	if (clk_prepare_enable(dsi->digital_clk))
+		goto out_engine;
+
+	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
+		/* as mtk_dsi_switch_to_cmd_mode(): stop, then wait for the frame */
+		mtk_dsi_stop(dsi);
+		mtk_dsi_set_cmd_mode(dsi);
+		if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+				       !(val & DSI_BUSY), 10, 100000))
+			dev_warn(dsi->dev, "bootloader video mode did not stop\n");
+		mtk_dsi_reset_engine(dsi);
+	}
+
+	clk_disable_unprepare(dsi->digital_clk);
+out_engine:
+	clk_disable_unprepare(dsi->engine_clk);
+}
+
 static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 {
 	int ret;
@@ -1037,6 +1066,8 @@ static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 	ret = mtk_dsi_encoder_init(drm, dsi);
 	if (ret)
 		return ret;
+
+	mtk_dsi_takeover(dsi);
 
 	return device_reset_optional(dev);
 }

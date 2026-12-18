@@ -18,6 +18,8 @@ description: |
 properties:
   compatible:
     enum:
+      - mediatek,mt6877-lvts-ap
+      - mediatek,mt6877-lvts-mcu
       - mediatek,mt7987-lvts-ap
       - mediatek,mt7988-lvts-ap
       - mediatek,mt8186-lvts
@@ -66,6 +68,8 @@ allOf:
         compatible:
           contains:
             enum:
+              - mediatek,mt6877-lvts-ap
+              - mediatek,mt6877-lvts-mcu
               - mediatek,mt8188-lvts-ap
               - mediatek,mt8188-lvts-mcu
               - mediatek,mt8192-lvts-ap
@@ -100,6 +104,8 @@ allOf:
           not:
             contains:
               enum:
+                - mediatek,mt6877-lvts-ap
+                - mediatek,mt6877-lvts-mcu
                 - mediatek,mt8196-lvts-ap
                 - mediatek,mt8196-lvts-mcu
     then:

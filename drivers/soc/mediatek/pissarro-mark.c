@@ -387,3 +387,35 @@ static int __init pissarro_deadman_init(void)
 	return 0;
 }
 late_initcall(pissarro_deadman_init);
+
+/*
+ * "reboot bootloader" (any clean reboot with that argument, e.g. systemd's
+ * "systemctl reboot --reboot-argument=bootloader"): set the flags LK checks,
+ * as the vendor kernel does.
+ */
+static int pissarro_reboot_mode(struct notifier_block *nb, unsigned long code,
+				void *cmd)
+{
+	void __iomem *base;
+
+	if (code != SYS_RESTART || !cmd || strcmp(cmd, "bootloader"))
+		return NOTIFY_DONE;
+	pissarro_rtc_mark_fastboot();
+	base = ioremap(RGU_BASE, 0x100);
+	if (base) {
+		writel(readl(base + RGU_NONRST_REG2) | NONRST2_BOOTLOADER,
+		       base + RGU_NONRST_REG2);
+		iounmap(base);
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block pissarro_reboot_mode_nb = {
+	.notifier_call = pissarro_reboot_mode,
+};
+
+static int __init pissarro_reboot_mode_init(void)
+{
+	return register_reboot_notifier(&pissarro_reboot_mode_nb);
+}
+late_initcall(pissarro_reboot_mode_init);

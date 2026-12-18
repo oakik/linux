@@ -308,8 +308,8 @@
 			compatible = "mediatek,mt6877-uart", "mediatek,mt6577-uart";
 			reg = <0 0x11002000 0 0x1000>;
 			interrupts = <GIC_SPI 141 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&clk26m>;
-			clock-names = "baud";
+			clocks = <&clk26m>, <&infracfg_ao CLK_IFRAO_UART0>;
+			clock-names = "baud", "bus";
 			status = "disabled";
 		};
 
@@ -317,8 +317,8 @@
 			compatible = "mediatek,mt6877-uart", "mediatek,mt6577-uart";
 			reg = <0 0x11003000 0 0x1000>;
 			interrupts = <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&clk26m>;
-			clock-names = "baud";
+			clocks = <&clk26m>, <&infracfg_ao CLK_IFRAO_UART1>;
+			clock-names = "baud", "bus";
 			status = "disabled";
 		};
 
@@ -331,9 +331,13 @@
 			interrupts = <GIC_SPI 128 IRQ_TYPE_LEVEL_HIGH>;
 			interrupt-names = "device";
 			phys = <&u2port0 PHY_TYPE_USB2>;
-			/* TODO: real gates once clk-mt6877 exists; LK leaves them on */
-			clocks = <&clk26m>;
-			clock-names = "sys_ck";
+			/*
+			 * The vendor tree also lists APDMA (dma_ck) and SSUSB_XHCI
+			 * (host_ck): device mode works with APDMA gated, and host
+			 * mode is not used yet.
+			 */
+			clocks = <&infracfg_ao CLK_IFRAO_SSUSB>, <&clk26m>;
+			clock-names = "sys_ck", "ref_ck";
 			status = "disabled";
 		};
 

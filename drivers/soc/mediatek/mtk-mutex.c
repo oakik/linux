@@ -79,6 +79,19 @@
 #define MT8167_MUTEX_MOD_DISP_DITHER		15
 #define MT8167_MUTEX_MOD_DISP_UFOE		16
 
+#define MT6877_MUTEX_MOD_DISP_OVL0		0
+#define MT6877_MUTEX_MOD_DISP_OVL0_2L		1
+#define MT6877_MUTEX_MOD_DISP_RDMA0		2
+#define MT6877_MUTEX_MOD_DISP_COLOR0		4
+#define MT6877_MUTEX_MOD_DISP_CCORR0		5
+#define MT6877_MUTEX_MOD_DISP_CCORR1		6
+#define MT6877_MUTEX_MOD_DISP_AAL0		7
+#define MT6877_MUTEX_MOD_DISP_GAMMA0		8
+#define MT6877_MUTEX_MOD_DISP_POSTMASK0		9
+#define MT6877_MUTEX_MOD_DISP_DITHER0		10
+#define MT6877_MUTEX_MOD_DISP_DSC_WRAP0		13
+#define MT6877_MUTEX_MOD_DISP_WDMA0		15
+
 #define MT8192_MUTEX_MOD_DISP_OVL0		0
 #define MT8192_MUTEX_MOD_DISP_OVL0_2L		1
 #define MT8192_MUTEX_MOD_DISP_RDMA0		2
@@ -554,6 +567,25 @@ static const u8 mt8188_mdp_mutex_table_mod[MUTEX_MOD_IDX_MAX] = {
 	[MUTEX_MOD_IDX_MDP_WROT3] = MT8195_MUTEX_MOD_MDP_WROT3,
 };
 
+/*
+ * MT6877 has two CCORRs in a row (CCORR0 then CCORR1); the DRM pipe
+ * drives CCORR1 as its single DDP_COMPONENT_CCORR and leaves CCORR0 in
+ * relay mode.
+ */
+static const u8 mt6877_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+	[DDP_COMPONENT_AAL0] = MT6877_MUTEX_MOD_DISP_AAL0,
+	[DDP_COMPONENT_CCORR] = MT6877_MUTEX_MOD_DISP_CCORR1,
+	[DDP_COMPONENT_COLOR0] = MT6877_MUTEX_MOD_DISP_COLOR0,
+	[DDP_COMPONENT_DITHER0] = MT6877_MUTEX_MOD_DISP_DITHER0,
+	[DDP_COMPONENT_DSC0] = MT6877_MUTEX_MOD_DISP_DSC_WRAP0,
+	[DDP_COMPONENT_GAMMA] = MT6877_MUTEX_MOD_DISP_GAMMA0,
+	[DDP_COMPONENT_POSTMASK0] = MT6877_MUTEX_MOD_DISP_POSTMASK0,
+	[DDP_COMPONENT_OVL0] = MT6877_MUTEX_MOD_DISP_OVL0,
+	[DDP_COMPONENT_OVL_2L0] = MT6877_MUTEX_MOD_DISP_OVL0_2L,
+	[DDP_COMPONENT_RDMA0] = MT6877_MUTEX_MOD_DISP_RDMA0,
+	[DDP_COMPONENT_WDMA0] = MT6877_MUTEX_MOD_DISP_WDMA0,
+};
+
 static const u8 mt8192_mutex_mod[DDP_COMPONENT_ID_MAX] = {
 	[DDP_COMPONENT_AAL0] = MT8192_MUTEX_MOD_DISP_AAL0,
 	[DDP_COMPONENT_CCORR] = MT8192_MUTEX_MOD_DISP_CCORR0,
@@ -810,6 +842,14 @@ static const struct mtk_mutex_data mt8188_vpp_mutex_driver_data = {
 	.mutex_mod1_reg = MT8183_MUTEX0_MOD1,
 	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
 	.mutex_table_mod = mt8188_mdp_mutex_table_mod,
+};
+
+static const struct mtk_mutex_data mt6877_mutex_driver_data = {
+	.mutex_mod = mt6877_mutex_mod,
+	.mutex_sof = mt8183_mutex_sof,
+	.mutex_mod_reg = MT8183_MUTEX0_MOD0,
+	.mutex_mod1_reg = MT8183_MUTEX0_MOD1,
+	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
 };
 
 static const struct mtk_mutex_data mt8192_mutex_driver_data = {
@@ -1141,6 +1181,7 @@ static const struct of_device_id mutex_driver_dt_match[] = {
 	{ .compatible = "mediatek,mt8186-mdp3-mutex", .data = &mt8186_mdp_mutex_driver_data },
 	{ .compatible = "mediatek,mt8188-disp-mutex", .data = &mt8188_mutex_driver_data },
 	{ .compatible = "mediatek,mt8188-vpp-mutex",  .data = &mt8188_vpp_mutex_driver_data },
+	{ .compatible = "mediatek,mt6877-disp-mutex", .data = &mt6877_mutex_driver_data },
 	{ .compatible = "mediatek,mt8192-disp-mutex", .data = &mt8192_mutex_driver_data },
 	{ .compatible = "mediatek,mt8195-disp-mutex", .data = &mt8195_mutex_driver_data },
 	{ .compatible = "mediatek,mt8195-vpp-mutex",  .data = &mt8195_vpp_mutex_driver_data },

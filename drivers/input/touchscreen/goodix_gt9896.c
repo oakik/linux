@@ -224,7 +224,8 @@ static int gt9896_input_init(struct gt9896 *ts)
 
 	input_set_capability(ts->input, EV_ABS, ABS_MT_POSITION_X);
 	input_set_capability(ts->input, EV_ABS, ABS_MT_POSITION_Y);
-	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255 * 8, 0, 0);
+	/* contact size, unscaled (seen up to ~6500 for a flat thumb) */
+	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, U16_MAX, 0, 0);
 
 	touchscreen_parse_properties(ts->input, true, &ts->props);
 	if (!ts->props.max_x || !ts->props.max_y)

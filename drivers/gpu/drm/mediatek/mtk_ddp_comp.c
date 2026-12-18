@@ -300,6 +300,36 @@ static void mtk_dsc_config_compress(struct mtk_ddp_comp_dev *priv,
 			      DISP_REG_DSC_PPS(7 + i));
 }
 
+/*
+ * DEBUG (pissarro bring-up): put the PQ blocks between RDMA0 and DITHER0
+ * into relay, as Ac1d1x's working bring-up did. CCORR0 is not driven by
+ * this pipe at all, and the mainline PQ setup has not been checked
+ * against MT6877 yet. Remove block by block once verified.
+ */
+static void mt6877_dsc_relay_pq(void)
+{
+	static const u32 bases[] = {
+		0x14009000,	/* COLOR0 */
+		0x1400a000,	/* CCORR1 */
+		0x1400b000,	/* CCORR0 */
+		0x1400c000,	/* AAL0 */
+		0x1400d000,	/* GAMMA0 */
+		0x1400e000,	/* POSTMASK0 */
+		0x1400f000,	/* DITHER0 */
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(bases); i++) {
+		void __iomem *base = ioremap(bases[i], 0x100);
+
+		if (!base)
+			continue;
+		writel(1, base + 0x0000);	/* EN */
+		writel(1, base + 0x0020);	/* CFG: relay */
+		iounmap(base);
+	}
+}
+
 static void mtk_dsc_config(struct device *dev, unsigned int w,
 			   unsigned int h, unsigned int vrefresh,
 			   unsigned int bpc, struct cmdq_pkt *cmdq_pkt)
@@ -307,6 +337,7 @@ static void mtk_dsc_config(struct device *dev, unsigned int w,
 	struct mtk_ddp_comp_dev *priv = dev_get_drvdata(dev);
 
 	if (priv->dsc_compress) {
+		mt6877_dsc_relay_pq();
 		mtk_dsc_config_compress(priv, w, h, cmdq_pkt);
 		return;
 	}

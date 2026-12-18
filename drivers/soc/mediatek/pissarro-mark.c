@@ -8,6 +8,7 @@
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/init.h>
+#include <linux/workqueue.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
@@ -346,3 +347,43 @@ static const struct kernel_param_ops clk_on_ops = {
 	.set = clk_on_set,
 };
 module_param_cb(clk_on, &clk_on_ops, NULL, 0200);
+
+/*
+ * Dead-man switch for bring-up without UART: with pissarro_mark.deadman=<s>
+ * on the command line, reboot into fastboot after <s> seconds unless the
+ * booted system writes 1 to .../parameters/deadman_cancel once it is
+ * reachable (USB gadget configured, sshd up). A mainline that boots but is
+ * unreachable then recovers without anyone touching the phone.
+ */
+static unsigned int deadman;
+module_param(deadman, uint, 0444);
+MODULE_PARM_DESC(deadman, "seconds until reboot into fastboot unless cancelled");
+
+static void deadman_fire(struct work_struct *work)
+{
+	pr_emerg("pissarro: dead-man switch: not cancelled after %u s\n", deadman);
+	reboot_to_set("bootloader", NULL);
+}
+static DECLARE_DELAYED_WORK(deadman_work, deadman_fire);
+
+static int deadman_cancel_set(const char *val, const struct kernel_param *kp)
+{
+	if (cancel_delayed_work_sync(&deadman_work))
+		pr_info("pissarro: dead-man switch cancelled\n");
+	return 0;
+}
+
+static const struct kernel_param_ops deadman_cancel_ops = {
+	.set = deadman_cancel_set,
+};
+module_param_cb(deadman_cancel, &deadman_cancel_ops, NULL, 0200);
+
+static int __init pissarro_deadman_init(void)
+{
+	if (deadman) {
+		pr_info("pissarro: dead-man switch armed: fastboot in %u s\n", deadman);
+		schedule_delayed_work(&deadman_work, secs_to_jiffies(deadman));
+	}
+	return 0;
+}
+late_initcall(pissarro_deadman_init);

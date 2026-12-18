@@ -658,6 +658,24 @@ static void mtk_dsi_set_cmd_mode(struct mtk_dsi *dsi)
 	writel(CMD_MODE, dsi->regs + DSI_MODE_CTRL);
 }
 
+/*
+ * Stop a video stream nobody is feeding any more (left by the bootloader, or
+ * while the output is being disabled): stop, switch to command mode, wait
+ * for the engine to drain, reset it. Switching mode without stopping leaves
+ * DSI_BUSY set forever and every later command times out.
+ */
+static void mtk_dsi_stop_video(struct mtk_dsi *dsi)
+{
+	u32 val;
+
+	mtk_dsi_stop(dsi);
+	mtk_dsi_set_cmd_mode(dsi);
+	if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+			       !(val & DSI_BUSY), 10, 100000))
+		dev_warn(dsi->dev, "video mode did not stop\n");
+	mtk_dsi_reset_engine(dsi);
+}
+
 static void mtk_dsi_set_interrupt_enable(struct mtk_dsi *dsi)
 {
 	u32 inten = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
@@ -1035,22 +1053,13 @@ unsigned int mtk_dsi_encoder_index(struct device *dev)
  */
 static void mtk_dsi_takeover(struct mtk_dsi *dsi)
 {
-	u32 val;
-
 	if (clk_prepare_enable(dsi->engine_clk))
 		return;
 	if (clk_prepare_enable(dsi->digital_clk))
 		goto out_engine;
 
-	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE) {
-		/* as mtk_dsi_switch_to_cmd_mode(): stop, then wait for the frame */
-		mtk_dsi_stop(dsi);
-		mtk_dsi_set_cmd_mode(dsi);
-		if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
-				       !(val & DSI_BUSY), 10, 100000))
-			dev_warn(dsi->dev, "bootloader video mode did not stop\n");
-		mtk_dsi_reset_engine(dsi);
-	}
+	if (readl(dsi->regs + DSI_MODE_CTRL) & MODE)
+		mtk_dsi_stop_video(dsi);
 
 	clk_disable_unprepare(dsi->digital_clk);
 out_engine:
@@ -1238,19 +1247,15 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	int ret, i;
 
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
-	if ((dsi_mode & MODE) && !dsi->enabled) {
-		/*
-		 * Video mode left running by the bootloader: panel setup
-		 * happens before our first frame, so just take over in
-		 * command mode.
-		 */
-		mtk_dsi_set_cmd_mode(dsi);
-		dsi_mode &= ~MODE;
-	} else if (dsi_mode & MODE) {
+	if (dsi_mode & MODE) {
 		mtk_dsi_stop(dsi);
 		ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
 		if (ret)
 			goto restore_dsi_mode;
+		if (readl(dsi->regs + DSI_INTSTA) & DSI_BUSY) {
+			dev_dbg(dsi->dev, "still busy after cmd-mode switch\n");
+			mtk_dsi_stop_video(dsi);
+		}
 	}
 
 	if (MTK_DSI_HOST_IS_READ(msg->type))

@@ -345,4 +345,32 @@
 #define CLK_ETH_GP1_EN			2
 #define CLK_ETH_WOCPU0_EN		3
 
+/* MMSYS */
+#define CLK_MM_DISP_MUTEX0                 0
+#define CLK_MM_APB_BUS                     1
+#define CLK_MM_DISP_OVL0                   2
+#define CLK_MM_DISP_RDMA0                  3
+#define CLK_MM_DISP_OVL0_2L                4
+#define CLK_MM_DISP_WDMA0                  5
+#define CLK_MM_DISP_CCORR1                 6
+#define CLK_MM_DISP_RSZ0                   7
+#define CLK_MM_DISP_AAL0                   8
+#define CLK_MM_DISP_CCORR0                 9
+#define CLK_MM_DISP_COLOR0                 10
+#define CLK_MM_SMI_INFRA                   11
+#define CLK_MM_DISP_GAMMA0                 12
+#define CLK_MM_DISP_POSTMASK0              13
+#define CLK_MM_DISP_SPR0                   14
+#define CLK_MM_DISP_DITHER0                15
+#define CLK_MM_SMI_COMMON                  16
+#define CLK_MM_DISP_CM0                    17
+#define CLK_MM_DSI0                        18
+#define CLK_MM_SMI_GALS                    19
+#define CLK_MM_DISP_DSC_WRAP               20
+#define CLK_MM_SMI_IOMMU                   21
+#define CLK_MM_DISP_OVL1_2L                22
+#define CLK_MM_DISP_UFBC_WDMA0             23
+#define CLK_MM_DSI0_DSI_CK_DOMAIN          24
+#define CLK_MM_DISP_26M                    25
+
 #endif /* _DT_BINDINGS_CLK_MT6877_H */

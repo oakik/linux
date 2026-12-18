@@ -220,3 +220,32 @@
 &gpu {
 	status = "okay";
 };
+
+/*
+ * Keys: power = MT6359 pwrkey, volume up = MT6359 homekey, volume down =
+ * SoC keypad row 0 / column 0 (stock map: hw code 0 -> 114, rstkey 115).
+ * The keypad scans 3x3 lines with a 1024-tick debounce as the bootloader
+ * leaves it (KPD_SEL 0x1c70, KPD_DEBOUNCE 0x400), so probing changes
+ * nothing. No long-press properties: the PMIC's hardware long-press reset
+ * (STRUP_CON12 on the MT6359P) stays as the bootloader set it.
+ */
+&pmic_keys {
+	status = "okay";
+
+	power-key {
+		linux,keycodes = <KEY_POWER>;
+		wakeup-source;
+	};
+
+	home-key {
+		linux,keycodes = <KEY_VOLUMEUP>;
+	};
+};
+
+&keypad {
+	keypad,num-rows = <3>;
+	keypad,num-columns = <3>;
+	debounce-delay-ms = <32>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)>;
+	status = "okay";
+};

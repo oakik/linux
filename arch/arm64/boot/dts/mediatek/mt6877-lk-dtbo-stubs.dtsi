@@ -83,10 +83,7 @@
 			#size-cells = <0>;
 		};
 
-		keypad: keypad {
-			#address-cells = <1>;
-			#size-cells = <0>;
-		};
+		/* keypad: the real node (keyboard@10010000) carries the label */
 
 		md1_sim1_hot_plug_eint: md1-sim1-hot-plug-eint {
 			#address-cells = <1>;

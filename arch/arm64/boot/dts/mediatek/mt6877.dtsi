@@ -6,6 +6,7 @@
  * and power-domain drivers (all left enabled by the bootloader).
  */
 
+#include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/clock/mediatek,mt6877-clk.h>
@@ -301,7 +302,31 @@
 				/* filled in once the regulator setup is reviewed */
 				regulators {
 				};
+
+				/* children in this order: power key, then home key */
+				pmic_keys: keys {
+					compatible = "mediatek,mt6359-keys";
+					status = "disabled";
+
+					power-key {
+						linux,keycodes = <KEY_POWER>;
+						wakeup-source;
+					};
+
+					home-key {
+						linux,keycodes = <KEY_HOME>;
+					};
+				};
 			};
+		};
+
+		keypad: keyboard@10010000 {
+			compatible = "mediatek,mt6877-keypad", "mediatek,mt6779-keypad";
+			reg = <0 0x10010000 0 0x1000>;
+			interrupts = <GIC_SPI 106 IRQ_TYPE_EDGE_RISING>;
+			clocks = <&clk26m>;
+			clock-names = "kpd";
+			status = "disabled";
 		};
 
 		uart0: serial@11002000 {

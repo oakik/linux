@@ -49,6 +49,25 @@
 	};
 };
 
+/*
+ * Touch controller bus (GT9896 at 0x5d, see docs/touch.md). LK leaves
+ * GPIO64/65 in I2C mode. No driver yet: enabled for bring-up scans.
+ */
+&i2c0 {
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
+/*
+ * MT6360 sub-PMIC bus (charger, LDOs incl. the touch 3.3 V, Type-C). LK
+ * leaves GPIO132/133 in I2C mode. No MT6360 driver yet: bus for read-only
+ * bring-up checks.
+ */
+&i2c5 {
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
 &ssusb {
 	/* No Type-C / VBUS detection driver yet: device mode only. */
 	dr_mode = "peripheral";

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/xiaomi,k16-38-0c-0a.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Xiaomi k16_38_0c_0a 6.67" 1080x2400 DSC AMOLED panel
+
+maintainers:
+  - oakik <368300529+oakik@users.noreply.github.com>
+
+description:
+  MIPI DSI video-mode AMOLED panel with DSC compression, used in the
+  Xiaomi Redmi Note 11 Pro+ 5G (pissarro).
+
+allOf:
+  - $ref: panel-common.yaml#
+
+properties:
+  compatible:
+    const: xiaomi,k16-38-0c-0a
+
+  reg:
+    maxItems: 1
+
+  reset-gpios: true
+
+  vddi-enable-gpios:
+    maxItems: 1
+    description: GPIO enabling the panel's 1.8 V I/O supply
+
+  vci-supply:
+    description: Panel analog supply (3.0 V)
+
+  port: true
+
+required:
+  - compatible
+  - reg
+  - reset-gpios
+  - vddi-enable-gpios
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "xiaomi,k16-38-0c-0a";
+            reg = <0>;
+            reset-gpios = <&pio 40 GPIO_ACTIVE_LOW>;
+            vddi-enable-gpios = <&pio 108 GPIO_ACTIVE_HIGH>;
+
+            port {
+                endpoint {
+                    remote-endpoint = <&dsi0_out>;
+                };
+            };
+        };
+    };

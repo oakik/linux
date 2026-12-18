@@ -89,6 +89,7 @@ properties:
           - const: mediatek,generic-tphy-v2
       - items:
           - enum:
+              - mediatek,mt6877-tphy
               - mediatek,mt8188-tphy
               - mediatek,mt8189-tphy
               - mediatek,mt8195-tphy
@@ -246,6 +247,13 @@ patternProperties:
       mediatek,bc12:
         description:
           Specify the flag to enable BC1.2 if support it
+        type: boolean
+
+      mediatek,force-vbus-valid:
+        description:
+          Force the VBUS-valid, session and A-valid signals of a U2 port in
+          device mode, for boards whose VBUS detection does not reach the
+          phy (the charger IC reports VBUS instead).
         type: boolean
 
       mediatek,force-mode:

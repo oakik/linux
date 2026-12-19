@@ -870,13 +870,18 @@
 	 */
 	thermal-zones {
 		cpu-big0-thermal {
-			polling-delay = <1000>;
-			polling-delay-passive = <250>;
+			/*
+			 * At 2.5 GHz (1.05 V, no per-chip voltage calibration)
+			 * the big-core hotspot rises ~40 C/s: poll fast and
+			 * throttle from 75 C.
+			 */
+			polling-delay = <100>;
+			polling-delay-passive = <100>;
 			thermal-sensors = <&lvts_mcu MT6877_MCU_BIG_CPU0>;
 
 			trips {
 				cpu_big0_alert: trip-alert {
-					temperature = <80000>;
+					temperature = <75000>;
 					hysteresis = <2000>;
 					type = "passive";
 				};
@@ -898,13 +903,18 @@
 		};
 
 		cpu-big1-thermal {
-			polling-delay = <1000>;
-			polling-delay-passive = <250>;
+			/*
+			 * At 2.5 GHz (1.05 V, no per-chip voltage calibration)
+			 * the big-core hotspot rises ~40 C/s: poll fast and
+			 * throttle from 75 C.
+			 */
+			polling-delay = <100>;
+			polling-delay-passive = <100>;
 			thermal-sensors = <&lvts_mcu MT6877_MCU_BIG_CPU1>;
 
 			trips {
 				cpu_big1_alert: trip-alert {
-					temperature = <80000>;
+					temperature = <75000>;
 					hysteresis = <2000>;
 					type = "passive";
 				};

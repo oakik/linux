@@ -336,7 +336,7 @@
 				 * regulator has no node and is never touched.
 				 * VSRAM follows VPROC2 (coupler), at least 0.75 V.
 				 */
-				regulators {
+				mt6359_regulators: regulators {
 					compatible = "mediatek,mt6359-regulator";
 
 					mt6359_vproc2_buck_reg: buck_vproc2 {

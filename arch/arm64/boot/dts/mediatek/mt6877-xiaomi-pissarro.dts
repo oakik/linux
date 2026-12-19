@@ -10,6 +10,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 #include "mt6877.dtsi"
 #include "mt6877-lk.dtsi"
+#include "mt6877-connsys-vendor.dtsi"
 #include "mt6877-pinfunc.h"
 
 / {

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * DEBUG (not for upstream): MT6877 CONNSYS (Wi-Fi/BT) nodes in the layout
+ * MediaTek's own drivers expect (out-of-tree port in pissarro-mainline
+ * connsys/). The drivers read raw "reg"/"interrupts" cells and find some
+ * nodes by compatible, so values and names follow the stock device tree.
+ * Nothing binds these without the connsys modules loaded.
+ */
+
+/ {
+	reserved-memory {
+		/* connsys MCU firmware, patches and logs (EMI remap window) */
+		consys_mem: consys-reserve-memory {
+			compatible = "mediatek,consys-reserve-memory";
+			no-map;
+			size = <0 0x780000>;
+			alignment = <0 0x100000>;
+			alloc-ranges = <0 0x50000000 0 0x40000000>;
+		};
+
+		/* Wi-Fi DMA rings and buffers; gen4m reads "size" */
+		/*
+		 * Tail of the MD<->CONNSYS shared EMI (see consys below): LK
+		 * reserves 0x78000000-0x78a1ffff (ADSP) but stock CCCI hands
+		 * 0x78000000 + 0xd80000 to the connsys firmware. Keep the rest
+		 * away from Linux, the Wi-Fi firmware writes there.
+		 */
+		md-consys-share@78a20000 {
+			reg = <0 0x78a20000 0 0x360000>;
+			no-map;
+		};
+
+		wifi_mem: wifi-reserve-memory {
+			compatible = "shared-dma-pool";
+			no-map;
+			size = <0 0xf20000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+	};
+
+	consys: consys@18000000 {
+		compatible = "mediatek,mt6877-consys";
+		/* order matters: conninfra indexes these (mt6877_consys_reg.h) */
+		reg = <0 0x18000000 0 0x470>,	/* 0 conn_infra_rgu */
+		      <0 0x18001000 0 0x658>,	/* 1 conn_infra_cfg */
+		      <0 0x18009000 0 0xa08>,	/* 2 conn_infra_clkgen_on_top */
+		      <0 0x1800e000 0 0x3d8>,	/* 3 conn_infra_bus_cr */
+		      <0 0x18060000 0 0x460>,	/* 4 conn_host_csr_top */
+		      <0 0x10001000 0 0xfb8>,	/* 5 infracfg_ao */
+		      <0 0x10005000 0 0x718>,	/* 6 gpio */
+		      <0 0x10006000 0 0xfb0>,	/* 7 spm */
+		      <0 0x10007000 0 0x51c>,	/* 8 top_rgu */
+		      <0 0x18005000 0 0x204>,	/* 9 conn_wt_slp_ctl_reg */
+		      <0 0x18052800 0 0x1000>,	/* 10 conn_infra_sysram_sw_cr */
+		      <0 0x18003000 0 0x128>,	/* 11 conn_afe_ctl */
+		      <0 0x18070000 0 0x8004>,	/* 12 conn_semaphore */
+		      <0 0x18004000 0 0x22c>,	/* 13 conn_rf_spi_mst_reg */
+		      <0 0x11ea0000 0 0xa14>,	/* 14 iocfg_rt */
+		      <0 0x18002000 0 0x2c>,	/* 15 conn_therm_ctl */
+		      <0 0x1802e000 0 0x4c>;	/* 16 conn_bcrm_on */
+		power-domains = <&spm MT6877_POWER_DOMAIN_CONN>;
+		memory-region = <&consys_mem>;
+		/*
+		 * MD<->CONNSYS shared EMI (Wi-Fi/LTE coexistence), as stock
+		 * CCCI reports it ("MCIF base=0x78000000 size=0xd80000"); LK
+		 * reserves it (mblock "reserve-memory-adsp"). Without a modem
+		 * driver nothing reads it, but the firmware must reach it.
+		 */
+		mediatek,md-shared-emi = <0x78000000 0xd80000>;
+		pmic = <&pmic>;
+		vcn18-supply = <&mt6359_vcn18_ldo_reg>;
+		vcn13-supply = <&mt6359_vcn13_ldo_reg>;
+		vcn33_1_bt-supply = <&mt6359_vcn33_1_bt_ldo_reg>;
+		vcn33_1_wifi-supply = <&mt6359_vcn33_1_wifi_ldo_reg>;
+		vcn33_2_wifi-supply = <&mt6359_vcn33_2_wifi_ldo_reg>;
+	};
+
+	wifi@18000000 {
+		compatible = "mediatek,wifi";
+		reg = <0 0x18000000 0 0x700000>;
+		interrupts = <GIC_SPI 463 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 478 IRQ_TYPE_LEVEL_HIGH>;
+		memory-region = <&wifi_mem>;
+	};
+
+	bt@18000000 {
+		compatible = "mediatek,bt";
+		reg = <0 0x18000000 0 0x1000>,
+		      <0 0x18001000 0 0x1000>,
+		      <0 0x18050000 0 0x1000>,
+		      <0 0x18060000 0 0x1000>,
+		      <0 0x18800000 0 0x1000>,
+		      <0 0x18812000 0 0x1000>,
+		      <0 0x10001000 0 0x1000>;
+		interrupts = <GIC_SPI 464 IRQ_TYPE_LEVEL_HIGH>,	/* BGF2AP BTIF wakeup */
+			     <GIC_SPI 479 IRQ_TYPE_LEVEL_HIGH>,	/* BGF2AP SW */
+			     <GIC_SPI 465 IRQ_TYPE_LEVEL_HIGH>;	/* CONN2AP SW (bus hang) */
+	};
+
+	btif@1100c000 {
+		compatible = "mediatek,btif";
+		reg = <0 0x1100c000 0 0x100>,	/* BTIF */
+		      <0 0x10221200 0 0x80>,	/* AP DMA BTIF TX */
+		      <0 0x10221280 0 0x80>;	/* AP DMA BTIF RX */
+		interrupts = <GIC_SPI 202 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 190 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 191 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&infracfg_ao CLK_IFRAO_BTIF>,
+			 <&infracfg_ao CLK_IFRAO_APDMA>;
+		clock-names = "btifc", "apdmac";
+	};
+};
+
+/*
+ * Connectivity rails of the MT6359P, at the voltages MediaTek's conninfra
+ * sets (and stock Android shows: VCN13 VOSEL 1.30 V, VCN33_1/2 VOSEL
+ * 3.30 V). Off until conninfra powers connsys; not always-on. The
+ * bootloader leaves VCN33_1/2 off with VOSEL at 3.5 V: the core writes
+ * 3.30 V into VOSEL at probe (output stays off).
+ * ldo_vcn33_*_bt/wifi are the mainline driver's placeholders, supplied by
+ * ldo_vcn33_1/2: conninfra asks for them by the stock names.
+ */
+&mt6359_regulators {
+	mt6359_vcn18_ldo_reg: ldo_vcn18 {
+		regulator-name = "vcn18";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+	};
+
+	mt6359_vcn13_ldo_reg: ldo_vcn13 {
+		regulator-name = "vcn13";
+		regulator-min-microvolt = <1300000>;
+		regulator-max-microvolt = <1300000>;
+	};
+
+	mt6359_vcn33_1_ldo_reg: ldo_vcn33_1 {
+		regulator-name = "vcn33_1";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+	};
+
+	mt6359_vcn33_2_ldo_reg: ldo_vcn33_2 {
+		regulator-name = "vcn33_2";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+	};
+
+	mt6359_vcn33_1_bt_ldo_reg: ldo_vcn33_1_bt {
+		regulator-name = "vcn33_1_bt";
+	};
+
+	mt6359_vcn33_1_wifi_ldo_reg: ldo_vcn33_1_wifi {
+		regulator-name = "vcn33_1_wifi";
+	};
+
+	mt6359_vcn33_2_wifi_ldo_reg: ldo_vcn33_2_wifi {
+		regulator-name = "vcn33_2_wifi";
+	};
+};

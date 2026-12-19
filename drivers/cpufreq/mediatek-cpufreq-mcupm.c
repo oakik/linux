@@ -159,11 +159,8 @@ static const struct mcupm_soc_data mt6877_data = {
 	.opp = mt6877_b25g_opp,
 	.cci_map = mt6877_b25g_cci_map,
 	.cci_map_rows = ARRAY_SIZE(mt6877_b25g_cci_map),
-	/*
-	 * Big cluster capped at 2.0 GHz: requesting 2.5 GHz (the CCI then
-	 * follows to 1.7 GHz) hung the SoC on the first hardware test.
-	 */
-	.max_opp = { 0, 4 },
+	/* full table; thermal zones throttle the big cluster from 75 C */
+	.max_opp = { 0, 0 },
 };
 
 /* The bootloader's copy of the eFuse words: { u32 size; u32 data[size]; } */

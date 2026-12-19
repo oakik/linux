@@ -71,7 +71,7 @@ properties:
 
   clocks:
     minItems: 1
-    maxItems: 3
+    maxItems: 4
 
   clock-names: true
 
@@ -254,6 +254,18 @@ allOf:
             const: mediatek,mt6877-mali
     then:
       properties:
+        clocks:
+          items:
+            - description: GPU core clock (MFGPLL1)
+            - description: GPU bus/register gate (BG3D)
+            - description: GPU clock mux, parked for shader power changes
+            - description: slow parking parent of the mux
+        clock-names:
+          items:
+            - const: core
+            - const: bus
+            - const: mux
+            - const: park
         power-domains:
           minItems: 4
           maxItems: 4

@@ -194,10 +194,13 @@ static const struct mtk_drm_route mt8188_mtk_ddp_main_routes[] = {
 };
 
 /*
- * OVL0 feeds RDMA0 directly; OVL0_2L stays unused. DITHER0 reaches the
- * DSC through the SPR0 bypass (see mt6877-mmsys.h).
+ * OVL0_2L blends into OVL0 as its background, as in the stock kernel; the
+ * bootloader leaves that link and an OVL0_2L layer enabled, so OVL0_2L
+ * has to be part of the pipe to be switched off. DITHER0 reaches the DSC
+ * through the SPR0 bypass (see mt6877-mmsys.h).
  */
 static const unsigned int mt6877_mtk_ddp_main[] = {
+	DDP_COMPONENT_OVL_2L0,
 	DDP_COMPONENT_OVL0,
 	DDP_COMPONENT_RDMA0,
 	DDP_COMPONENT_COLOR0,

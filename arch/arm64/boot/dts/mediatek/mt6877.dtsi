@@ -681,6 +681,14 @@
 			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
 		};
 
+		ovl_2l0: ovl@14006000 {
+			compatible = "mediatek,mt6877-disp-ovl-2l", "mediatek,mt8192-disp-ovl-2l";
+			reg = <0 0x14006000 0 0x1000>;
+			interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&mmsys CLK_MM_DISP_OVL0_2L>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_DISP>;
+		};
+
 		rdma0: rdma@14007000 {
 			compatible = "mediatek,mt6877-disp-rdma", "mediatek,mt8183-disp-rdma";
 			reg = <0 0x14007000 0 0x1000>;

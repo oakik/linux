@@ -712,6 +712,13 @@ static s32 mtk_dsi_wait_for_irq_done(struct mtk_dsi *dsi, u32 irq_flag,
 	return ret;
 }
 
+static u32 mtk_dsi_rack(struct mtk_dsi *dsi)
+{
+	mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+
+	return readl(dsi->regs + DSI_INTSTA);
+}
+
 static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 {
 	struct mtk_dsi *dsi = dev_id;
@@ -721,10 +728,16 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 	status = readl(dsi->regs + DSI_INTSTA) & flag;
 
 	if (status) {
-		do {
-			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
-			tmp = readl(dsi->regs + DSI_INTSTA);
-		} while (tmp & DSI_BUSY);
+		/*
+		 * DSI_BUSY stays set while the engine streams video, so an
+		 * interrupt taken then would spin here forever with interrupts
+		 * off. Give up after a while and let the waiter decide.
+		 */
+		if (read_poll_timeout_atomic(mtk_dsi_rack, tmp, !(tmp & DSI_BUSY),
+					     1, 1000, false, dsi))
+			dev_warn_ratelimited(dsi->dev,
+					     "still busy after interrupt (INTSTA %08x)\n",
+					     tmp);
 
 		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
 		mtk_dsi_irq_data_set(dsi, status);

@@ -790,16 +790,24 @@
 				     <GIC_SPI 454 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 453 IRQ_TYPE_LEVEL_HIGH>;
 			interrupt-names = "job", "mmu", "gpu";
-			clocks = <&mfgcfg CLK_MFGCFG_BG3D>;
 			/*
-			 * GPU on MFGPLL1 at a fixed 670 MHz: the vendor table
-			 * signs this off at 0.65 V; the rail the bootloader
-			 * leaves on is 0.75 V (890 MHz there).
+			 * The GPU runs from MFGPLL1 through mfg_internal2_sel.
+			 * For shader power changes and PLL rate changes the mux
+			 * is parked on mfg_internal1, which is set to 26 MHz.
 			 */
-			assigned-clocks = <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
+			clocks = <&topckgen CLK_TOP_MFGPLL1>,
+				 <&mfgcfg CLK_MFGCFG_BG3D>,
+				 <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
+				 <&topckgen CLK_TOP_MFG_INTERNAL1>;
+			clock-names = "core", "bus", "mux", "park";
+			assigned-clocks = <&topckgen CLK_TOP_MFG_INTERNAL1_SEL>,
+					  <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
 					  <&mfgpll CLK_MFG_AO_MFGPLL1>;
-			assigned-clock-parents = <&topckgen CLK_TOP_MFGPLL1>;
-			assigned-clock-rates = <0>, <385000000>;
+			assigned-clock-parents = <&topckgen CLK_TOP_TCK_26M_MX9>,
+						 <&topckgen CLK_TOP_MFGPLL1>;
+			assigned-clock-rates = <0>, <0>, <385000000>;
+			operating-points-v2 = <&gpu_opp_table>;
+			#cooling-cells = <2>;
 			power-domains = <&spm MT6877_POWER_DOMAIN_MFG2>,
 					<&spm MT6877_POWER_DOMAIN_MFG3>,
 					<&spm MT6877_POWER_DOMAIN_MFG4>,
@@ -813,6 +821,45 @@
 			reg = <0 0x13fbf000 0 0x1000>;
 			#clock-cells = <1>;
 			power-domains = <&spm MT6877_POWER_DOMAIN_MFG1>;
+		};
+	};
+
+	/*
+	 * Clocks from the vendor table (gpufreq_v1/mt6877). No GPU
+	 * regulator is described: the rail stays at the bootloader's
+	 * 0.75 V (VPROC2), which the vendor table signs off up to
+	 * 890 MHz for every chip. 950 MHz would need 0.78 V.
+	 */
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-385000000 {
+			opp-hz = /bits/ 64 <385000000>;
+		};
+		opp-456000000 {
+			opp-hz = /bits/ 64 <456000000>;
+		};
+		opp-527000000 {
+			opp-hz = /bits/ 64 <527000000>;
+		};
+		opp-598000000 {
+			opp-hz = /bits/ 64 <598000000>;
+		};
+		opp-670000000 {
+			opp-hz = /bits/ 64 <670000000>;
+		};
+		opp-725000000 {
+			opp-hz = /bits/ 64 <725000000>;
+		};
+		opp-780000000 {
+			opp-hz = /bits/ 64 <780000000>;
+		};
+		opp-835000000 {
+			opp-hz = /bits/ 64 <835000000>;
+		};
+		opp-890000000 {
+			opp-hz = /bits/ 64 <890000000>;
 		};
 	};
 
@@ -1007,8 +1054,8 @@
 		};
 
 		gpu0-thermal {
-			polling-delay = <1000>;
-			polling-delay-passive = <250>;
+			polling-delay = <250>;
+			polling-delay-passive = <100>;
 			thermal-sensors = <&lvts_ap MT6877_AP_GPU0>;
 
 			trips {
@@ -1024,11 +1071,18 @@
 					type = "critical";
 				};
 			};
+
+			cooling-maps {
+				map0 {
+					trip = <&gpu0_alert>;
+					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
 		};
 
 		gpu1-thermal {
-			polling-delay = <1000>;
-			polling-delay-passive = <250>;
+			polling-delay = <250>;
+			polling-delay-passive = <100>;
 			thermal-sensors = <&lvts_ap MT6877_AP_GPU1>;
 
 			trips {
@@ -1042,6 +1096,13 @@
 					temperature = <100000>;
 					hysteresis = <0>;
 					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&gpu1_alert>;
+					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 				};
 			};
 		};

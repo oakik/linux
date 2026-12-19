@@ -73,6 +73,8 @@ struct mcupm_soc_data {
 	const struct mcupm_opp (*opp)[NR_OPP];
 	const u8 (*cci_map)[NR_OPP];
 	unsigned int cci_map_rows;
+	/* highest OPP (lowest index) allowed per CPU cluster */
+	unsigned int max_opp[NR_CPU_CLUSTERS];
 };
 
 struct mcupm_cpufreq {
@@ -157,6 +159,11 @@ static const struct mcupm_soc_data mt6877_data = {
 	.opp = mt6877_b25g_opp,
 	.cci_map = mt6877_b25g_cci_map,
 	.cci_map_rows = ARRAY_SIZE(mt6877_b25g_cci_map),
+	/*
+	 * Big cluster capped at 2.0 GHz: requesting 2.5 GHz (the CCI then
+	 * follows to 1.7 GHz) hung the SoC on the first hardware test.
+	 */
+	.max_opp = { 0, 4 },
 };
 
 /* The bootloader's copy of the eFuse words: { u32 size; u32 data[size]; } */
@@ -215,6 +222,15 @@ static int mcupm_dvfs_cmd(struct mcupm_cpufreq *priv, u32 cmd, u32 arg)
 	return 0;
 }
 
+static int mcupm_wait_opp(struct mcupm_cpufreq *priv, unsigned int cluster,
+			  u32 opp)
+{
+	u32 cur;
+
+	return readl_poll_timeout(priv->csram + CSRAM_CUR_FREQ + 4 * cluster,
+				  cur, cur == opp, 100, 200000);
+}
+
 static void mcupm_fill_csram(struct mcupm_cpufreq *priv)
 {
 	const struct mcupm_soc_data *soc = priv->soc;
@@ -231,7 +247,9 @@ static void mcupm_fill_csram(struct mcupm_cpufreq *priv)
 
 	/* full OPP range allowed: limit = index 0, base = lowest OPP */
 	for (c = 0; c < NR_CPU_CLUSTERS; c++) {
-		writel(NR_OPP - 1, priv->csram + CSRAM_PPM_LIMIT + 4 * c);
+		/* firmware clamp: limit (highest OPP) << 16 | base (lowest) */
+		writel(soc->max_opp[c] << 16 | (NR_OPP - 1),
+		       priv->csram + CSRAM_PPM_LIMIT + 4 * c);
 		writel(NO_ADVISE, priv->csram + CSRAM_HAS_ADVISE + 4 * c);
 	}
 
@@ -366,7 +384,9 @@ static int mcupm_cpufreq_probe(struct platform_device *pdev)
 
 	for (c = 0; c < NR_CPU_CLUSTERS; c++) {
 		for (i = 0; i < NR_OPP; i++) {
-			priv->table[c][i].frequency = priv->soc->opp[c][i].mhz * 1000;
+			priv->table[c][i].frequency = i < priv->soc->max_opp[c] ?
+				CPUFREQ_ENTRY_INVALID :
+				priv->soc->opp[c][i].mhz * 1000;
 			priv->table[c][i].driver_data = i;
 		}
 		priv->table[c][NR_OPP].frequency = CPUFREQ_TABLE_END;
@@ -392,9 +412,22 @@ static int mcupm_cpufreq_probe(struct platform_device *pdev)
 		writel(CLUSTER_ON, priv->csram + CSRAM_CLUSTER_ONOFF + 4 * c);
 
 	for (c = 0; c < NR_CPU_CLUSTERS; c++) {
-		ret = readl_poll_timeout(priv->csram + CSRAM_CUR_FREQ + 4 * c,
-					 cur, cur == NR_OPP - 1, 100, 200000);
+		ret = mcupm_wait_opp(priv, c, NR_OPP - 1);
 		if (ret) {
+			/*
+			 * The firmware reports a cluster's OPP only when it
+			 * changes it; a cluster already at the lowest OPP's
+			 * clock and voltage stays unreported. Step one OPP up
+			 * and back to get a confirmed state.
+			 */
+			writel(NR_OPP - 2, priv->csram + CSRAM_TARGET + 4 * c);
+			ret = mcupm_wait_opp(priv, c, NR_OPP - 2);
+			writel(NR_OPP - 1, priv->csram + CSRAM_TARGET + 4 * c);
+			if (!ret)
+				ret = mcupm_wait_opp(priv, c, NR_OPP - 1);
+		}
+		if (ret) {
+			cur = readl(priv->csram + CSRAM_CUR_FREQ + 4 * c);
 			dev_err(dev, "cluster %u: firmware reports OPP %u, expected %u\n",
 				c, cur, NR_OPP - 1);
 			return ret;

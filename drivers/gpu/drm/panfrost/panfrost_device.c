@@ -87,6 +87,17 @@ static int panfrost_clk_init(struct panfrost_device *pfdev)
 	rate = clk_get_rate(pfdev->clock);
 	dev_info(pfdev->base.dev, "clock rate = %lu\n", rate);
 
+	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_PARK)) {
+		pfdev->park_mux = devm_clk_get(pfdev->base.dev, "mux");
+		if (IS_ERR(pfdev->park_mux))
+			return dev_err_probe(pfdev->base.dev, PTR_ERR(pfdev->park_mux),
+					     "get mux clock failed\n");
+		pfdev->park_clock = devm_clk_get(pfdev->base.dev, "park");
+		if (IS_ERR(pfdev->park_clock))
+			return dev_err_probe(pfdev->base.dev, PTR_ERR(pfdev->park_clock),
+					     "get park clock failed\n");
+	}
+
 	err = clk_prepare(pfdev->clock);
 	if (err)
 		return err;
@@ -132,6 +143,27 @@ unprepare_clock:
 	clk_unprepare(pfdev->clock);
 
 	return err;
+}
+
+/*
+ * Some SoCs (MT6877) need the GPU clocked from a slow, stable source while
+ * shader cores change power state or the GPU PLL changes rate; at full
+ * speed the GPU hangs. Switch the clock mux to the parking clock (park) or
+ * back to the core clock.
+ */
+int panfrost_clk_park(struct panfrost_device *pfdev, bool park)
+{
+	int ret;
+
+	if (!pfdev->park_mux)
+		return 0;
+
+	ret = clk_set_parent(pfdev->park_mux,
+			     park ? pfdev->park_clock : pfdev->clock);
+	if (ret)
+		dev_err(pfdev->base.dev, "failed to %s the GPU clock: %d\n",
+			park ? "park" : "unpark", ret);
+	return ret;
 }
 
 static void panfrost_clk_fini(struct panfrost_device *pfdev)

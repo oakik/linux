@@ -477,11 +477,13 @@ void panfrost_gpu_power_on(struct panfrost_device *pfdev)
 	if (ret)
 		dev_err(pfdev->base.dev, "error powering up gpu L2");
 
+	panfrost_clk_park(pfdev, true);
 	gpu_write(pfdev, SHADER_PWRON_LO,
 		  pfdev->features.shader_present & core_mask);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + SHADER_READY_LO,
 		val, val == (pfdev->features.shader_present & core_mask),
 		10, 20000);
+	panfrost_clk_park(pfdev, false);
 	if (ret)
 		dev_err(pfdev->base.dev, "error powering up gpu shader");
 
@@ -497,9 +499,11 @@ void panfrost_gpu_power_off(struct panfrost_device *pfdev)
 	int ret;
 	u32 val;
 
+	panfrost_clk_park(pfdev, true);
 	gpu_write(pfdev, SHADER_PWROFF_LO, pfdev->features.shader_present);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + SHADER_PWRTRANS_LO,
 					 val, !val, 1, 2000);
+	panfrost_clk_park(pfdev, false);
 	if (ret)
 		dev_err(pfdev->base.dev, "shader power transition timeout");
 

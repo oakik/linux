@@ -40,7 +40,9 @@ static int panfrost_devfreq_target(struct device *dev, unsigned long *freq,
 		return PTR_ERR(opp);
 	dev_pm_opp_put(opp);
 
+	panfrost_clk_park(pfdev, true);
 	err = dev_pm_opp_set_rate(dev, *freq);
+	panfrost_clk_park(pfdev, false);
 	if (!err)
 		pfdev->pfdevfreq.current_frequency = *freq;
 

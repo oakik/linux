@@ -43,11 +43,15 @@ enum panfrost_drv_comp_bits {
  * @GPU_PM_VREG_OFF: Allow turning off regulators during system suspend
  * @GPU_PM_RT: Allow disabling clocks and asserting the reset control during
  *  system runtime suspend
+ * @GPU_PM_CLK_PARK: Switch the GPU clock mux ("mux" clock) to a slow parking
+ *  clock ("park") while shader cores power up or down and while the core
+ *  clock changes rate; the core clock is the mux's running parent
  */
 enum panfrost_gpu_pm {
 	GPU_PM_CLK_DIS,
 	GPU_PM_VREG_OFF,
-	GPU_PM_RT
+	GPU_PM_RT,
+	GPU_PM_CLK_PARK,
 };
 
 /**
@@ -137,6 +141,8 @@ struct panfrost_device {
 	struct clk *clock;
 	struct clk *bus_clock;
 	struct clk *bus_ace_clock;
+	struct clk *park_mux;
+	struct clk *park_clock;
 	struct regulator_bulk_data *regulators;
 	struct reset_control *rstc;
 	/* pm_domains for devices with more than one. */
@@ -252,6 +258,7 @@ int panfrost_unstable_ioctl_check(void);
 int panfrost_device_init(struct panfrost_device *pfdev);
 void panfrost_device_fini(struct panfrost_device *pfdev);
 void panfrost_device_reset(struct panfrost_device *pfdev, bool enable_job_int);
+int panfrost_clk_park(struct panfrost_device *pfdev, bool park);
 
 extern const struct dev_pm_ops panfrost_pm_ops;
 

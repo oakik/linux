@@ -19,6 +19,7 @@
 #include <linux/cpufreq.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/math.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -83,6 +84,8 @@ struct mcupm_cpufreq {
 	void __iomem *mbox;
 	void __iomem *mbox_ctrl;
 	const struct mcupm_soc_data *soc;
+	/* Vproc steps written to CSRAM: the table or per-board values */
+	u16 vproc[NR_TBL_CLUSTERS][NR_OPP];
 	struct cpufreq_frequency_table table[NR_CPU_CLUSTERS][NR_OPP + 1];
 };
 
@@ -162,6 +165,66 @@ static const struct mcupm_soc_data mt6877_data = {
 	/* full table; thermal zones throttle the big cluster from 75 C */
 	.max_opp = { 0, 0 },
 };
+
+#define VPROC_STEP_UV		6250
+#define VPROC_MIN_UV		550000
+
+/*
+ * Per-board voltages, "mediatek,calibrated-microvolt": NR_TBL_CLUSTERS x
+ * NR_OPP values (LL, L, CCI; highest OPP first), e.g. the vendor EEM
+ * results for this chip plus a margin. Every value must lie between
+ * VPROC_MIN_UV and the signed-off table voltage; otherwise the table is
+ * used unchanged.
+ */
+static void mcupm_init_vproc(struct mcupm_cpufreq *priv)
+{
+	const struct mcupm_soc_data *soc = priv->soc;
+	u32 uv[NR_TBL_CLUSTERS * NR_OPP];
+	unsigned int c, i, steps;
+	int ret;
+
+	for (c = 0; c < NR_TBL_CLUSTERS; c++)
+		for (i = 0; i < NR_OPP; i++)
+			priv->vproc[c][i] = soc->opp[c][i].vproc;
+
+	ret = of_property_read_u32_array(priv->dev->of_node,
+					 "mediatek,calibrated-microvolt",
+					 uv, ARRAY_SIZE(uv));
+	if (ret == -EINVAL)
+		return;
+	if (ret) {
+		dev_warn(priv->dev, "bad calibrated-microvolt (%d), using the table\n", ret);
+		return;
+	}
+
+	for (c = 0; c < NR_TBL_CLUSTERS; c++) {
+		for (i = 0; i < NR_OPP; i++) {
+			u32 v = uv[c * NR_OPP + i];
+
+			steps = DIV_ROUND_UP(v, VPROC_STEP_UV);
+			if (v < VPROC_MIN_UV || steps > soc->opp[c][i].vproc) {
+				dev_warn(priv->dev,
+					 "calibrated %u uV out of range (cluster %u OPP %u), using the table\n",
+					 v, c, i);
+				goto table;
+			}
+		}
+	}
+
+	for (c = 0; c < NR_TBL_CLUSTERS; c++)
+		for (i = 0; i < NR_OPP; i++)
+			priv->vproc[c][i] = DIV_ROUND_UP(uv[c * NR_OPP + i],
+							 VPROC_STEP_UV);
+	dev_info(priv->dev, "using calibrated voltages (top OPP %u/%u/%u uV)\n",
+		 priv->vproc[0][0] * VPROC_STEP_UV, priv->vproc[1][0] * VPROC_STEP_UV,
+		 priv->vproc[2][0] * VPROC_STEP_UV);
+	return;
+
+table:
+	for (c = 0; c < NR_TBL_CLUSTERS; c++)
+		for (i = 0; i < NR_OPP; i++)
+			priv->vproc[c][i] = soc->opp[c][i].vproc;
+}
 
 /* The bootloader's copy of the eFuse words: { u32 size; u32 data[size]; } */
 static int mcupm_read_devinfo(unsigned int index, u32 *val)
@@ -258,7 +321,7 @@ static void mcupm_fill_csram(struct mcupm_cpufreq *priv)
 		for (i = 0; i < NR_OPP; i++) {
 			const struct mcupm_opp *o = &soc->opp[c][i];
 
-			writel((o->vproc & 0xfff) << 16 | o->mhz, t + 4 * i);
+			writel((priv->vproc[c][i] & 0xfff) << 16 | o->mhz, t + 4 * i);
 			writel(o->clkdiv << 16 | o->posdiv, t + 4 * (NR_OPP + i));
 		}
 	}
@@ -389,6 +452,7 @@ static int mcupm_cpufreq_probe(struct platform_device *pdev)
 		priv->table[c][NR_OPP].frequency = CPUFREQ_TABLE_END;
 	}
 
+	mcupm_init_vproc(priv);
 	mcupm_fill_csram(priv);
 
 	ret = mcupm_dvfs_cmd(priv, IPI_DVFS_INIT_PTBL, 0);

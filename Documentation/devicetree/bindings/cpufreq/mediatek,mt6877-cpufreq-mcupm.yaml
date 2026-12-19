@@ -34,6 +34,18 @@ properties:
   "#performance-domain-cells":
     const: 1
 
+  mediatek,calibrated-microvolt:
+    description:
+      Per-board CPU voltages replacing the signed-off table, for example
+      from a per-chip calibration. 16 values per table (little cluster, big
+      cluster, CCI), highest OPP first. Each must be at least 550000 and at
+      most the table voltage of that OPP; otherwise the table is used.
+    minItems: 3
+    maxItems: 3
+    items:
+      minItems: 16
+      maxItems: 16
+
 required:
   - compatible
   - reg

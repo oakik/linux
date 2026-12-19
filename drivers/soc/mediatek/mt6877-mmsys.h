@@ -4,6 +4,7 @@
 #define __SOC_MEDIATEK_MT6877_MMSYS_H
 
 /* Routing registers and values from the MediaTek vendor mtk_drm_ddp.c */
+#define MT6877_MMSYS_OVL_CON			0xf04
 #define MT6877_DISP_RDMA0_SOUT_SEL		0xf0c
 #define MT6877_DISP_SPR0_MOUT_EN		0xf10
 #define MT6877_DISP_OVL0_2L_MOUT_EN		0xf14
@@ -13,6 +14,10 @@
 #define MT6877_DISP_BYPASS_SPR0_SEL_IN		0xf2c
 #define MT6877_DISP_DSI0_SEL_IN			0xf30
 
+#define MT6877_OVL0_GO_BLEND			BIT(0)
+#define MT6877_OVL0_GO_BG			BIT(1)
+#define MT6877_OVL0_2L_GO_BLEND			BIT(2)
+#define MT6877_OVL0_2L_GO_BG			BIT(3)
 #define MT6877_RDMA0_SOUT_COLOR0		0x1
 #define MT6877_SPR0_MOUT_DSC0			BIT(2)
 #define MT6877_OVL0_2L_MOUT_RDMA0		BIT(0)
@@ -32,6 +37,15 @@
  * the SPR0 bypass, as the stock kernel routes it for DSC panels.
  */
 static const struct mtk_mmsys_routes mmsys_mt6877_routing_table[] = {
+	/* OVL0_2L blends into OVL0 as its background layer */
+	MMSYS_ROUTE(OVL_2L, 0, OVL, 0,
+		    MT6877_MMSYS_OVL_CON,
+		    MT6877_OVL0_2L_GO_BLEND | MT6877_OVL0_2L_GO_BG,
+		    MT6877_OVL0_2L_GO_BG),
+	MMSYS_ROUTE(OVL, 0, RDMA, 0,
+		    MT6877_MMSYS_OVL_CON,
+		    MT6877_OVL0_GO_BLEND | MT6877_OVL0_GO_BG,
+		    MT6877_OVL0_GO_BLEND),
 	MMSYS_ROUTE(OVL, 0, RDMA, 0,
 		    MT6877_DISP_OVL0_MOUT_EN, MT6877_OVL0_MOUT_RDMA0,
 		    MT6877_OVL0_MOUT_RDMA0),

@@ -330,8 +330,37 @@
 				interrupt-controller;
 				#interrupt-cells = <2>;
 
-				/* filled in once the regulator setup is reviewed */
+				/*
+				 * Only the GPU rails are described (vendor: _vgpu
+				 * = VPROC2, _vsram_gpu = VSRAM_MD); every other
+				 * regulator has no node and is never touched.
+				 * VSRAM follows VPROC2 (coupler), at least 0.75 V.
+				 */
 				regulators {
+					compatible = "mediatek,mt6359-regulator";
+
+					mt6359_vproc2_buck_reg: buck_vproc2 {
+						regulator-name = "vgpu";
+						regulator-min-microvolt = <550000>;
+						/* vendor sign-off for 950 MHz */
+						regulator-max-microvolt = <781250>;
+						regulator-ramp-delay = <7500>;
+						regulator-enable-ramp-delay = <200>;
+						regulator-always-on;
+						regulator-coupled-with = <&mt6359_vsram_md_ldo_reg>;
+						regulator-coupled-max-spread = <10000>;
+					};
+
+					mt6359_vsram_md_ldo_reg: ldo_vsram_md {
+						regulator-name = "vsram_gpu";
+						regulator-min-microvolt = <750000>;
+						regulator-max-microvolt = <800000>;
+						regulator-ramp-delay = <10760>;
+						regulator-enable-ramp-delay = <240>;
+						regulator-always-on;
+						regulator-coupled-with = <&mt6359_vproc2_buck_reg>;
+						regulator-coupled-max-spread = <10000>;
+					};
 				};
 
 				/* children in this order: power key, then home key */
@@ -825,10 +854,9 @@
 	};
 
 	/*
-	 * Clocks from the vendor table (gpufreq_v1/mt6877). No GPU
-	 * regulator is described: the rail stays at the bootloader's
-	 * 0.75 V (VPROC2), which the vendor table signs off up to
-	 * 890 MHz for every chip. 950 MHz would need 0.78 V.
+	 * Clocks and voltages from the vendor's signed-off table
+	 * (gpufreq_v1/mt6877, g_opp_table_segment_1, the table this
+	 * chip's eFuse selects); stock's per-chip EEM values are lower.
 	 */
 	gpu_opp_table: opp-table-gpu {
 		compatible = "operating-points-v2";
@@ -836,30 +864,43 @@
 
 		opp-385000000 {
 			opp-hz = /bits/ 64 <385000000>;
+			opp-microvolt = <550000>;
 		};
 		opp-456000000 {
 			opp-hz = /bits/ 64 <456000000>;
+			opp-microvolt = <575000>;
 		};
 		opp-527000000 {
 			opp-hz = /bits/ 64 <527000000>;
+			opp-microvolt = <600000>;
 		};
 		opp-598000000 {
 			opp-hz = /bits/ 64 <598000000>;
+			opp-microvolt = <625000>;
 		};
 		opp-670000000 {
 			opp-hz = /bits/ 64 <670000000>;
+			opp-microvolt = <650000>;
 		};
 		opp-725000000 {
 			opp-hz = /bits/ 64 <725000000>;
+			opp-microvolt = <675000>;
 		};
 		opp-780000000 {
 			opp-hz = /bits/ 64 <780000000>;
+			opp-microvolt = <700000>;
 		};
 		opp-835000000 {
 			opp-hz = /bits/ 64 <835000000>;
+			opp-microvolt = <725000>;
 		};
 		opp-890000000 {
 			opp-hz = /bits/ 64 <890000000>;
+			opp-microvolt = <750000>;
+		};
+		opp-950000000 {
+			opp-hz = /bits/ 64 <950000000>;
+			opp-microvolt = <781250>;
 		};
 	};
 

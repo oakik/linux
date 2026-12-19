@@ -218,7 +218,23 @@
  * the bootloader; with no OPP table Panfrost never changes clock or voltage.
  */
 &gpu {
+	mali-supply = <&mt6359_vproc2_buck_reg>;
 	status = "okay";
+};
+
+/*
+ * CPU voltages: this chip's vendor EEM results (read on stock Android)
+ * + 25 mV, at least 600 mV, never above the signed-off table. LL, L, CCI;
+ * highest OPP first. Checked with tools/debug/cpu-uv-stress.sh.
+ */
+&cpufreq_mcupm {
+	mediatek,calibrated-microvolt =
+		<831250 812500 781250 762500 731250 718750 700000 687500
+		 681250 662500 643750 631250 618750 600000 600000 600000>,
+		<875000 856250 831250 806250 775000 750000 731250 700000
+		 687500 675000 656250 637500 625000 612500 600000 600000>,
+		<831250 812500 787500 756250 725000 712500 687500 675000
+		 656250 643750 637500 618750 606250 600000 600000 600000>;
 };
 
 /*

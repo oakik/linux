@@ -436,6 +436,19 @@
 			status = "disabled";
 		};
 
+		ufshci: ufshci@11270000 {
+			compatible = "mediatek,mt6877-ufshci", "mediatek,mt8183-ufshci";
+			reg = <0 0x11270000 0 0x2300>;
+			interrupts = <GIC_SPI 137 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&ufsphy>;
+			clocks = <&infracfg_ao CLK_IFRAO_UFS>;
+			clock-names = "ufs";
+			freq-table-hz = <0 0>;
+			/* UFSHCI 3.x: no MCQ, and the reserved LSDBS bit reads as set */
+			mediatek,ufs-disable-mcq;
+			status = "disabled";
+		};
+
 		lvts_mcu: thermal-sensor@11278000 {
 			compatible = "mediatek,mt6877-lvts-mcu";
 			reg = <0 0x11278000 0 0x1000>;
@@ -675,6 +688,16 @@
 			lvts_e_data1: data1@1c0 {
 				reg = <0x1c0 0x58>;
 			};
+		};
+
+		ufsphy: phy@11fa0000 {
+			compatible = "mediatek,mt6877-ufsphy", "mediatek,mt8183-ufsphy";
+			reg = <0 0x11fa0000 0 0xc000>;
+			clocks = <&infracfg_ao CLK_IFRAO_UNIPRO_SYSCLK>,
+				 <&infracfg_ao CLK_IFRAO_UFS_MP_SAP_BCLK>;
+			clock-names = "unipro", "mp";
+			#phy-cells = <0>;
+			status = "disabled";
 		};
 
 		mipi_tx0: dsi-phy@11e50000 {

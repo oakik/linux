@@ -33,6 +33,19 @@
 	};
 
 	/*
+	 * Two cells in series (2 x 2250 mAh design). Charge limits for plain
+	 * 5 V charging, below the stock 8.9 V / fast-charge settings.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		constant-charge-voltage-max-microvolt = <8800000>;
+		constant-charge-current-max-microamp = <1000000>;
+		charge-term-current-microamp = <200000>;
+		precharge-current-microamp = <240000>;
+	};
+
+	/*
 	 * Load switch for the touch controller's 1.8 V I/O supply, fed from
 	 * the MT6359P VIO18 rail (left on by LK, no mainline driver yet).
 	 */
@@ -62,9 +75,34 @@
 	status = "okay";
 
 	/* named like the stock dtbo's node, so its overlay merges into it */
-	bq28z610@55 {
+	fuel_gauge: bq28z610@55 {
 		compatible = "ti,bq28z610";
 		reg = <0x55>;
+	};
+};
+
+/*
+ * Charger bus: MP2762 buck-boost charger (0x5c), BQ25980 charge pumps
+ * (0x65, 0x67, left off), MAX77932 (0x68). Stock Android has GPIO62/63
+ * in I2C mode with pull-ups.
+ */
+&i2c11 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c11_pins>;
+	status = "okay";
+
+	/*
+	 * Named like the stock dtbo's node: LK's overlay merges into it (and
+	 * sets compatible = "mp2762", which the driver also matches).
+	 */
+	mp2762@5c {
+		compatible = "mps,mp2762";
+		reg = <0x5c>;
+		monitored-battery = <&battery>;
+		mps,fuel-gauge = <&fuel_gauge>;
+		input-current-limit-microamp = <1000000>;
+		input-voltage-limit-microvolt = <4700000>;
 	};
 };
 
@@ -122,6 +160,14 @@
 };
 
 &pio {
+	i2c11_pins: i2c11-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO62__FUNC_SCL11>,
+				 <PINMUX_GPIO63__FUNC_SDA11>;
+			bias-pull-up;
+		};
+	};
+
 	mt6360_pins: mt6360-pins {
 		pins-irq {
 			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;

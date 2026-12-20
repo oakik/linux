@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/power/supply/mps,mp2762.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MPS MP2762 two-cell buck-boost battery charger
+
+maintainers:
+  - oakik <oakik@users.noreply.github.com>
+
+description:
+  I2C-controlled buck-boost charger for two-cell series Li-ion batteries
+  with narrow-VDC power path. Charge voltage, charge, termination and
+  pre-charge currents come from the monitored battery.
+
+allOf:
+  - $ref: power-supply.yaml#
+
+properties:
+  compatible:
+    const: mps,mp2762
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  monitored-battery: true
+
+  mps,fuel-gauge:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Fuel gauge that reports the battery temperature. Charging stays off
+      while no temperature is available.
+
+  input-current-limit-microamp:
+    description: Input (VBUS) current limit.
+
+  input-voltage-limit-microvolt:
+    description:
+      Minimum input voltage; the charger reduces its input current to keep
+      VBUS above this.
+
+required:
+  - compatible
+  - reg
+  - monitored-battery
+  - mps,fuel-gauge
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        charger@5c {
+            compatible = "mps,mp2762";
+            reg = <0x5c>;
+            monitored-battery = <&battery>;
+            mps,fuel-gauge = <&fuel_gauge>;
+            input-current-limit-microamp = <1000000>;
+            input-voltage-limit-microvolt = <4700000>;
+        };
+    };

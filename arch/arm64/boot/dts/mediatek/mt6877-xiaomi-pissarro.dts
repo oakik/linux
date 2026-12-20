@@ -66,6 +66,19 @@
 };
 
 /*
+ * UFS (docs/ufs.md). Bring-up: no supplies described, so VCC (MT6359P
+ * VEMC) and the external VCCQ2 LDO stay as LK left them (on), and no
+ * ref_clk, so the device's bRefClkFreq is never rewritten.
+ */
+&ufsphy {
+	status = "okay";
+};
+
+&ufshci {
+	status = "okay";
+};
+
+/*
  * Battery fuel gauge, read-only here: /init uses its temperature to power
  * the phone off if it gets hot, since nothing else in this kernel manages
  * thermals or charging yet. LK leaves GPIO147/148 in I2C mode.

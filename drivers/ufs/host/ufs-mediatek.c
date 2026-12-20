@@ -50,6 +50,7 @@ static const struct ufs_dev_quirk ufs_mtk_dev_fixups[] = {
 
 static const struct of_device_id ufs_mtk_of_match[] = {
 	{ .compatible = "mediatek,mt8183-ufshci" },
+	{ .compatible = "mediatek,mt6877-ufshci" },
 	{ .compatible = "mediatek,mt8195-ufshci" },
 	{},
 };
@@ -1306,6 +1307,18 @@ static int ufs_mtk_init(struct ufs_hba *hba)
 
 	if (host->caps & UFS_MTK_CAP_DISABLE_MCQ)
 		hba->quirks |= UFSHCD_QUIRK_BROKEN_LSDBS_CAP;
+
+	/*
+	 * DEBUG (not for upstream): MT6877 bring-up. Keep the controller
+	 * simple until the basics work: no runtime suspend, clock gating,
+	 * clock scaling or WriteBooster.
+	 */
+	if (of_device_is_compatible(dev->of_node, "mediatek,mt6877-ufshci"))
+		hba->caps &= ~(UFSHCD_CAP_RPM_AUTOSUSPEND |
+			       UFSHCD_CAP_CLK_GATING |
+			       UFSHCD_CAP_HIBERN8_WITH_CLK_GATING |
+			       UFSHCD_CAP_CLK_SCALING |
+			       UFSHCD_CAP_WB_EN);
 
 	ufs_mtk_init_clocks(hba);
 

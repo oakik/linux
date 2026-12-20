@@ -3110,16 +3110,72 @@ static int ufshcd_init_cmd_priv(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 
 /*
  * DEBUG (not for upstream): pissarro bring-up. While set, only commands
- * that cannot change stored data reach the device; anything else fails
- * with DATA PROTECT / WRITE PROTECTED. On by default.
+ * that cannot change stored data reach the device, plus WRITE commands
+ * that lie entirely inside one of the windows rw_start[i]..+rw_count[i]
+ * (logical blocks) of LUN rw_lun; anything else fails with DATA PROTECT /
+ * WRITE PROTECTED. On by default; set on the command line only.
  */
 static bool readonly = true;
 module_param(readonly, bool, 0444);
 MODULE_PARM_DESC(readonly,
-		 "Only pass reads and non-data SCSI commands to the device (bring-up, default on)");
+		 "Only pass reads, non-data commands and writes inside the rw windows (bring-up, default on)");
+
+static int rw_lun = -1;
+module_param(rw_lun, int, 0444);
+MODULE_PARM_DESC(rw_lun, "LUN whose rw windows accept writes (-1: none)");
+
+#define UFSHCD_RW_WINDOWS	4
+static unsigned long long rw_start[UFSHCD_RW_WINDOWS];
+static unsigned long long rw_count[UFSHCD_RW_WINDOWS];
+static int rw_nstart, rw_ncount;
+module_param_array(rw_start, ullong, &rw_nstart, 0444);
+MODULE_PARM_DESC(rw_start, "First logical block of each writable window");
+module_param_array(rw_count, ullong, &rw_ncount, 0444);
+MODULE_PARM_DESC(rw_count, "Length in logical blocks of each writable window");
+
+static bool ufshcd_readonly_write_ok(const struct scsi_cmnd *cmd)
+{
+	const u8 *cdb = cmd->cmnd;
+	u64 lba, len;
+	int i;
+
+	if (rw_lun < 0 || cmd->device->lun != rw_lun)
+		return false;
+
+	switch (cdb[0]) {
+	case WRITE_6:
+		lba = get_unaligned_be24(&cdb[1]) & 0x1fffff;
+		len = cdb[4] ? cdb[4] : 256;
+		break;
+	case WRITE_10:
+		lba = get_unaligned_be32(&cdb[2]);
+		len = get_unaligned_be16(&cdb[7]);
+		break;
+	case WRITE_12:
+		lba = get_unaligned_be32(&cdb[2]);
+		len = get_unaligned_be32(&cdb[6]);
+		break;
+	case WRITE_16:
+		lba = get_unaligned_be64(&cdb[2]);
+		len = get_unaligned_be32(&cdb[10]);
+		break;
+	default:
+		return false;
+	}
+
+	for (i = 0; i < min(rw_nstart, rw_ncount); i++)
+		if (lba >= rw_start[i] && lba + len >= lba &&
+		    lba + len <= rw_start[i] + rw_count[i])
+			return true;
+
+	return false;
+}
 
 static bool ufshcd_readonly_cmd_ok(const struct scsi_cmnd *cmd)
 {
+	if (ufshcd_readonly_write_ok(cmd))
+		return true;
+
 	switch (cmd->cmnd[0]) {
 	case TEST_UNIT_READY:
 	case REQUEST_SENSE:
@@ -3157,8 +3213,8 @@ static enum scsi_qc_status ufshcd_queuecommand(struct Scsi_Host *host,
 	struct ufs_hw_queue *hwq = NULL;
 
 	if (readonly && !ufshcd_readonly_cmd_ok(cmd)) {
-		dev_warn_ratelimited(hba->dev, "read-only: blocked SCSI op 0x%02x\n",
-				     cmd->cmnd[0]);
+		dev_warn_ratelimited(hba->dev, "read-only: blocked SCSI op 0x%02x on LUN %llu\n",
+				     cmd->cmnd[0], cmd->device->lun);
 		scsi_set_sense(cmd, 0, DATA_PROTECT, 0x2700);	/* WRITE PROTECTED */
 		scsi_done(cmd);
 		return 0;

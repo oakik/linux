@@ -3108,6 +3108,39 @@ static int ufshcd_init_cmd_priv(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 	return 0;
 }
 
+/*
+ * DEBUG (not for upstream): pissarro bring-up. While set, only commands
+ * that cannot change stored data reach the device; anything else fails
+ * with DATA PROTECT / WRITE PROTECTED. On by default.
+ */
+static bool readonly = true;
+module_param(readonly, bool, 0444);
+MODULE_PARM_DESC(readonly,
+		 "Only pass reads and non-data SCSI commands to the device (bring-up, default on)");
+
+static bool ufshcd_readonly_cmd_ok(const struct scsi_cmnd *cmd)
+{
+	switch (cmd->cmnd[0]) {
+	case TEST_UNIT_READY:
+	case REQUEST_SENSE:
+	case INQUIRY:
+	case MODE_SENSE:
+	case MODE_SENSE_10:
+	case READ_6:
+	case READ_10:
+	case READ_12:
+	case READ_16:
+	case READ_CAPACITY:
+	case SERVICE_ACTION_IN_16:	/* READ CAPACITY(16) and friends */
+	case REPORT_LUNS:
+	case START_STOP:		/* power mode only */
+	case SYNCHRONIZE_CACHE:
+		return true;
+	default:
+		return false;
+	}
+}
+
 /**
  * ufshcd_queuecommand - main entry point for SCSI requests
  * @host: SCSI host pointer
@@ -3122,6 +3155,14 @@ static enum scsi_qc_status ufshcd_queuecommand(struct Scsi_Host *host,
 	int tag = scsi_cmd_to_rq(cmd)->tag;
 	int err = 0;
 	struct ufs_hw_queue *hwq = NULL;
+
+	if (readonly && !ufshcd_readonly_cmd_ok(cmd)) {
+		dev_warn_ratelimited(hba->dev, "read-only: blocked SCSI op 0x%02x\n",
+				     cmd->cmnd[0]);
+		scsi_set_sense(cmd, 0, DATA_PROTECT, 0x2700);	/* WRITE PROTECTED */
+		scsi_done(cmd);
+		return 0;
+	}
 
 	switch (hba->ufshcd_state) {
 	case UFSHCD_STATE_OPERATIONAL:

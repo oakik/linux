@@ -77,13 +77,15 @@ enum {
 
 /*
  * Hard caps. The device tree and sysfs can only go below these. They are
- * the limits approved for plain 5 V charging on the Redmi Note 11 Pro+ 5G
- * (2S pack, stock maximum 8.9 V); raise them only after a new review.
+ * the limits approved for plain 5 V/1 A charging on the Redmi Note 11 Pro+
+ * 5G (2S pack, stock maximum 8.9 V); raise them only after a new review.
+ * Nothing here detects the charger type, so the input limit must suit any
+ * USB port.
  */
 #define MP2762_FV_CAP_UV		8800000
 #define MP2762_FV_MIN_UV		7425000
 #define MP2762_FCC_CAP_UA		1000000
-#define MP2762_ICL_CAP_UA		2000000
+#define MP2762_ICL_CAP_UA		1000000
 #define MP2762_ICL_MIN_UA		100000
 #define MP2762_ITERM_MIN_UA		100000
 #define MP2762_ITERM_MAX_UA		1500000

@@ -8,6 +8,7 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
 #include "mt6877.dtsi"
 #include "mt6877-lk.dtsi"
 #include "mt6877-connsys-vendor.dtsi"
@@ -169,10 +170,76 @@
 				regulator-max-microvolt = <3300000>;
 			};
 		};
+
+		/*
+		 * Camera flash LED, used as a torch only. No flash limits on
+		 * purpose, the driver then caps strobes at the chip's minimum.
+		 *
+		 * The phone has a single flash LED, on the first channel
+		 * (reg 4). The vendor's device tree also lists a second one,
+		 * but nothing is connected there: switched on alone it gives
+		 * no light and the chip reports a low LED voltage (LVF). Don't
+		 * add led@5.
+		 */
+		led-controller {
+			compatible = "mediatek,mt6360-led";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@4 {
+				reg = <4>;
+				function = LED_FUNCTION_TORCH;
+				color = <LED_COLOR_ID_WHITE>;
+				led-max-microamp = <100000>;
+			};
+		};
+	};
+};
+
+/*
+ * Also on this bus and deliberately not described: the speaker amplifiers
+ * (CS35L41, 0x40 and 0x42) and the camera supplies (FAN53870 0x35,
+ * WL2868C 0x2f).
+ */
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	vibrator@5a {
+		compatible = "awinic,aw8697";
+		reg = <0x5a>;
+		interrupts-extended = <&pio 117 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 139 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&haptics_pins>;
 	};
 };
 
 &pio {
+	haptics_pins: haptics-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO117__FUNC_GPIO117>;
+			input-enable;
+			bias-pull-up;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO139__FUNC_GPIO139>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	i2c7_pins: i2c7-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO134__FUNC_SCL7>,
+				 <PINMUX_GPIO135__FUNC_SDA7>;
+			bias-pull-up;
+		};
+	};
+
 	i2c11_pins: i2c11-pins {
 		pins-bus {
 			pinmux = <PINMUX_GPIO62__FUNC_SCL11>,

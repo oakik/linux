@@ -72,6 +72,8 @@
 
 struct mtk_rtc_data {
 	u32                     wrtgr;
+	/* year the year register counts from, minus 1900 */
+	int                     year_offset;
 };
 
 struct mt6397_rtc {

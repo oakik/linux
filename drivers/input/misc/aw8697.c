@@ -158,6 +158,12 @@
 /* longest uninterrupted vibration */
 #define AW8697_MAX_PLAY_TIME			(10 * HZ)
 
+/*
+ * Clearing GO less than about 1 ms after setting it leaves the chip playing
+ * instead of entering standby.
+ */
+#define AW8697_MIN_PLAY_TIME_US			3000
+
 struct aw8697_data {
 	struct delayed_work play_work;
 	struct device *dev;
@@ -167,6 +173,7 @@ struct aw8697_data {
 	u16 level;		/* wanted, under the input event_lock */
 	u16 playing;		/* set in the chip, play_work only */
 	unsigned long stop_at;	/* under the input event_lock */
+	ktime_t started;	/* when GO was last set */
 	bool suspended;
 	bool dead;		/* held in reset after an I2C error */
 };
@@ -210,8 +217,12 @@ static const struct aw8697_sram_header aw8697_sram_header = {
 
 static int aw8697_stop(struct aw8697_data *haptics)
 {
+	s64 played = ktime_us_delta(ktime_get(), haptics->started);
 	unsigned int val;
 	int err;
+
+	if (played < AW8697_MIN_PLAY_TIME_US)
+		fsleep(AW8697_MIN_PLAY_TIME_US - played);
 
 	err = regmap_clear_bits(haptics->regmap, AW8697_GO_REG, AW8697_GO);
 	if (err)
@@ -223,6 +234,12 @@ static int aw8697_stop(struct aw8697_data *haptics)
 				       2500, 2500 * 100);
 	if (err)
 		dev_warn(haptics->dev, "Failed to enter standby, forcing it\n");
+
+	/* under-voltage is only meaningful while the chip is active */
+	err = regmap_set_bits(haptics->regmap, AW8697_SYSINTM_REG,
+			      AW8697_SYSINTM_UVLM);
+	if (err)
+		return err;
 
 	err = regmap_set_bits(haptics->regmap, AW8697_SYSCTRL_REG,
 			      AW8697_SYSCTRL_WORK_MODE_STANDBY);
@@ -238,6 +255,7 @@ static int aw8697_stop(struct aw8697_data *haptics)
  */
 static int aw8697_play(struct aw8697_data *haptics, u16 level)
 {
+	unsigned int val;
 	int err;
 
 	err = aw8697_stop(haptics);
@@ -276,9 +294,21 @@ static int aw8697_play(struct aw8697_data *haptics, u16 level)
 	if (err)
 		return err;
 
+	/* reading clears what was latched while the chip was in standby */
+	err = regmap_read(haptics->regmap, AW8697_SYSINT_REG, &val);
+	if (err)
+		return err;
+
+	err = regmap_clear_bits(haptics->regmap, AW8697_SYSINTM_REG,
+				AW8697_SYSINTM_UVLM);
+	if (err)
+		return err;
+
 	err = regmap_set_bits(haptics->regmap, AW8697_GO_REG, AW8697_GO);
 	if (err)
 		return err;
+
+	haptics->started = ktime_get();
 
 	return 0;
 }

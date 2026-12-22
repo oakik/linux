@@ -363,6 +363,10 @@
 					};
 				};
 
+				mt6359rtc: rtc {
+					compatible = "mediatek,mt6359-rtc", "mediatek,mt6358-rtc";
+				};
+
 				/* children in this order: power key, then home key */
 				pmic_keys: keys {
 					compatible = "mediatek,mt6359-keys";

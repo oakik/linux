@@ -305,7 +305,12 @@
 		watchdog: watchdog@10007000 {
 			compatible = "mediatek,mt6877-wdt", "mediatek,mt6589-wdt";
 			reg = <0 0x10007000 0 0x1000>;
-			interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_HIGH>;
+			/*
+			 * No bark interrupt (GIC_SPI 109): it never reaches
+			 * Linux, the SoC stops and resets instead. With it the
+			 * driver barks at half the timeout, which is exactly
+			 * when userspace usually feeds the watchdog.
+			 */
 		};
 
 		apmixedsys: syscon@1000c000 {

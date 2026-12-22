@@ -8,12 +8,12 @@
 #include <linux/bitfield.h>
 #include <linux/bits.h>
 #include <linux/delay.h>
+#include <linux/devm-helpers.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/interrupt.h>
 #include <linux/math.h>
-#include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/pm.h>
 #include <linux/regmap.h>
@@ -682,7 +682,10 @@ static int aw8697_probe(struct i2c_client *client)
 	if (err)
 		return dev_err_probe(dev, err, "Failed to request irq\n");
 
-	INIT_WORK(&haptics->play_work, aw8697_play_work);
+	/* released after the input device: nothing can queue it any more */
+	err = devm_work_autocancel(dev, &haptics->play_work, aw8697_play_work);
+	if (err)
+		return err;
 
 	haptics->input_dev = devm_input_allocate_device(dev);
 	if (!haptics->input_dev)
@@ -734,7 +737,7 @@ static int aw8697_resume(struct device *dev)
 static DEFINE_SIMPLE_DEV_PM_OPS(aw8697_pm_ops, aw8697_suspend, aw8697_resume);
 
 static const struct i2c_device_id aw8697_id[] = {
-	{ "aw8697" },
+	{ .name = "aw8697" },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, aw8697_id);

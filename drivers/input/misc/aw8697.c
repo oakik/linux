@@ -13,6 +13,7 @@
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/interrupt.h>
+#include <linux/jiffies.h>
 #include <linux/math.h>
 #include <linux/module.h>
 #include <linux/pm.h>
@@ -81,6 +82,10 @@
 #define AW8697_BSTDBG2_REG			0x32
 #define AW8697_BSTDBG3_REG			0x33
 
+#define AW8697_BSTCFG_REG			0x34
+#define AW8697_BSTCFG_PEAKCUR_MASK		GENMASK(2, 0)
+#define AW8697_BSTCFG_PEAKCUR_3P5A		5
+
 #define AW8697_ANADBG_REG			0x35
 #define AW8697_ANADBG_IOC_MASK			GENMASK(3, 2)
 #define AW8697_ANADBG_IOC_4P65A			3
@@ -89,6 +94,10 @@
 #define AW8697_ANACTRL_LRA_SRC_REG		BIT(5)
 
 #define AW8697_DATDBG_REG			0x39
+
+#define AW8697_BSTDBG4_REG			0x3a
+#define AW8697_BSTDBG4_BSTVOL_MASK		GENMASK(5, 1)
+#define AW8697_BSTDBG4_BSTVOL			0x0e
 
 #define AW8697_PRLVL_REG			0x3e
 #define AW8697_PRLVL_PR_EN			BIT(7)
@@ -115,6 +124,9 @@
 #define AW8697_TRIMLRA_MASK			GENMASK(5, 0)
 
 #define AW8697_RSPARE_REG			0x5d
+
+#define AW8697_DETCTRL_REG			0x5f
+#define AW8697_DETCTRL_PROTECT_NO_ACTION	BIT(5)
 
 #define AW8697_ADCTEST_REG			0x66
 #define AW8697_ADCTEST_VBAT_HW			BIT(6)
@@ -143,14 +155,20 @@
 #define AW8697_RAM_BASE_ADDR			0x800
 #define AW8697_GAIN_MAX				0x80
 
+/* longest uninterrupted vibration */
+#define AW8697_MAX_PLAY_TIME			(10 * HZ)
+
 struct aw8697_data {
-	struct work_struct play_work;
+	struct delayed_work play_work;
 	struct device *dev;
 	struct input_dev *input_dev;
 	struct regmap *regmap;
 	struct gpio_desc *reset_gpio;
-	u16 level;
+	u16 level;		/* wanted, under the input event_lock */
+	u16 playing;		/* set in the chip, play_work only */
+	unsigned long stop_at;	/* under the input event_lock */
 	bool suspended;
+	bool dead;		/* held in reset after an I2C error */
 };
 
 static const struct regmap_config aw8697_regmap_config = {
@@ -214,7 +232,11 @@ static int aw8697_stop(struct aw8697_data *haptics)
 	return 0;
 }
 
-static int aw8697_play(struct aw8697_data *haptics)
+/*
+ * The boost converter stays in bypass: that is how the vendor's driver
+ * plays anything that loops, and everything here loops.
+ */
+static int aw8697_play(struct aw8697_data *haptics, u16 level)
 {
 	int err;
 
@@ -241,7 +263,7 @@ static int aw8697_play(struct aw8697_data *haptics)
 		return err;
 
 	err = regmap_write(haptics->regmap, AW8697_DATDBG_REG,
-			   haptics->level * AW8697_GAIN_MAX / U16_MAX);
+			   level * AW8697_GAIN_MAX / U16_MAX);
 	if (err)
 		return err;
 
@@ -250,8 +272,7 @@ static int aw8697_play(struct aw8697_data *haptics)
 					AW8697_SYSCTRL_BST_MODE_BOOST |
 					AW8697_SYSCTRL_WORK_MODE_STANDBY,
 				 FIELD_PREP(AW8697_SYSCTRL_PLAY_MODE_MASK,
-					    AW8697_SYSCTRL_PLAY_MODE_RAM) |
-					AW8697_SYSCTRL_BST_MODE_BOOST);
+					    AW8697_SYSCTRL_PLAY_MODE_RAM));
 	if (err)
 		return err;
 
@@ -264,16 +285,44 @@ static int aw8697_play(struct aw8697_data *haptics)
 
 static void aw8697_play_work(struct work_struct *work)
 {
-	struct aw8697_data *haptics = container_of(work, struct aw8697_data, play_work);
-	int err;
+	struct aw8697_data *haptics = container_of(to_delayed_work(work),
+						   struct aw8697_data, play_work);
+	unsigned long now = jiffies, stop_at;
+	bool timeout = false;
+	u16 level;
+	int err = 0;
 
-	if (haptics->level)
-		err = aw8697_play(haptics);
-	else
+	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
+		stop_at = haptics->stop_at;
+		if (haptics->level && time_after_eq(now, stop_at)) {
+			haptics->level = 0;
+			timeout = true;
+		}
+		level = haptics->level;
+	}
+
+	if (timeout)
+		dev_info(haptics->dev, "Vibration stopped after %d s\n",
+			 AW8697_MAX_PLAY_TIME / HZ);
+
+	if (!level)
 		err = aw8697_stop(haptics);
+	else if (level != haptics->playing)
+		err = aw8697_play(haptics, level);
 
-	if (err)
+	if (err) {
 		dev_err(haptics->dev, "Failed to set playback state: %d\n", err);
+		/* the chip's state is unknown: force it off */
+		gpiod_set_value_cansleep(haptics->reset_gpio, 1);
+		haptics->dead = true;
+		return;
+	}
+
+	haptics->playing = level;
+
+	/* a newer request that is already queued wins over the time limit */
+	if (level)
+		schedule_delayed_work(&haptics->play_work, stop_at - now);
 }
 
 static int aw8697_play_effect(struct input_dev *dev, void *data,
@@ -286,11 +335,14 @@ static int aw8697_play_effect(struct input_dev *dev, void *data,
 	if (!level)
 		level = effect->u.rumble.weak_magnitude;
 
-	if (haptics->suspended || haptics->level == level)
+	if (haptics->suspended || haptics->dead || haptics->level == level)
 		return 0;
 
+	/* changing the strength doesn't extend the time limit */
+	if (!haptics->level)
+		haptics->stop_at = jiffies + AW8697_MAX_PLAY_TIME;
 	haptics->level = level;
-	schedule_work(&haptics->play_work);
+	mod_delayed_work(system_percpu_wq, &haptics->play_work, 0);
 
 	return 0;
 }
@@ -299,8 +351,12 @@ static void aw8697_halt(struct aw8697_data *haptics)
 {
 	int err;
 
-	cancel_work_sync(&haptics->play_work);
+	cancel_delayed_work_sync(&haptics->play_work);
 	haptics->level = 0;
+	haptics->playing = 0;
+
+	if (haptics->dead)
+		return;
 
 	err = aw8697_stop(haptics);
 	if (err)
@@ -325,13 +381,34 @@ static int aw8697_hw_init(struct aw8697_data *haptics)
 	if (err)
 		return err;
 
-	err = regmap_clear_bits(haptics->regmap, AW8697_PWMPRC_REG,
-				AW8697_PWMPRC_PRC_EN);
+	/* motor protection: shut the output down when it is overdriven */
+	err = regmap_clear_bits(haptics->regmap, AW8697_DETCTRL_REG,
+				AW8697_DETCTRL_PROTECT_NO_ACTION);
 	if (err)
 		return err;
 
-	err = regmap_clear_bits(haptics->regmap, AW8697_PRLVL_REG,
-				AW8697_PRLVL_PR_EN);
+	err = regmap_set_bits(haptics->regmap, AW8697_PWMPRC_REG,
+			      AW8697_PWMPRC_PRC_EN);
+	if (err)
+		return err;
+
+	err = regmap_set_bits(haptics->regmap, AW8697_PRLVL_REG,
+			      AW8697_PRLVL_PR_EN);
+	if (err)
+		return err;
+
+	/* the boost converter isn't used, but don't leave its limits open */
+	err = regmap_update_bits(haptics->regmap, AW8697_BSTCFG_REG,
+				 AW8697_BSTCFG_PEAKCUR_MASK,
+				 FIELD_PREP(AW8697_BSTCFG_PEAKCUR_MASK,
+					    AW8697_BSTCFG_PEAKCUR_3P5A));
+	if (err)
+		return err;
+
+	err = regmap_update_bits(haptics->regmap, AW8697_BSTDBG4_REG,
+				 AW8697_BSTDBG4_BSTVOL_MASK,
+				 FIELD_PREP(AW8697_BSTDBG4_BSTVOL_MASK,
+					    AW8697_BSTDBG4_BSTVOL));
 	if (err)
 		return err;
 
@@ -430,8 +507,7 @@ static int aw8697_f0_measure(struct aw8697_data *haptics, unsigned int *period)
 					AW8697_SYSCTRL_BST_MODE_BOOST |
 					AW8697_SYSCTRL_WORK_MODE_STANDBY,
 				 FIELD_PREP(AW8697_SYSCTRL_PLAY_MODE_MASK,
-					    AW8697_SYSCTRL_PLAY_MODE_CONT) |
-					AW8697_SYSCTRL_BST_MODE_BOOST);
+					    AW8697_SYSCTRL_PLAY_MODE_CONT));
 	if (err)
 		return err;
 
@@ -683,7 +759,8 @@ static int aw8697_probe(struct i2c_client *client)
 		return dev_err_probe(dev, err, "Failed to request irq\n");
 
 	/* released after the input device: nothing can queue it any more */
-	err = devm_work_autocancel(dev, &haptics->play_work, aw8697_play_work);
+	err = devm_delayed_work_autocancel(dev, &haptics->play_work,
+					   aw8697_play_work);
 	if (err)
 		return err;
 
@@ -705,6 +782,15 @@ static int aw8697_probe(struct i2c_client *client)
 		return dev_err_probe(dev, err, "Failed to register input device\n");
 
 	return 0;
+}
+
+/* The chip runs from the battery: don't leave the motor on at power-off. */
+static void aw8697_shutdown(struct i2c_client *client)
+{
+	struct aw8697_data *haptics = i2c_get_clientdata(client);
+
+	disable_irq(client->irq);
+	gpiod_set_value_cansleep(haptics->reset_gpio, 1);
 }
 
 static int aw8697_suspend(struct device *dev)
@@ -755,6 +841,7 @@ static struct i2c_driver aw8697_driver = {
 		.pm = pm_sleep_ptr(&aw8697_pm_ops),
 	},
 	.probe = aw8697_probe,
+	.shutdown = aw8697_shutdown,
 	.id_table = aw8697_id,
 };
 module_i2c_driver(aw8697_driver);

@@ -9,6 +9,7 @@
 #include <linux/bits.h>
 #include <linux/delay.h>
 #include <linux/devm-helpers.h>
+#include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
@@ -19,6 +20,7 @@
 #include <linux/pm.h>
 #include <linux/regmap.h>
 #include <linux/types.h>
+#include <linux/unaligned.h>
 #include <linux/workqueue.h>
 
 #define AW8697_ID_REG				0x00
@@ -164,6 +166,30 @@
  */
 #define AW8697_MIN_PLAY_TIME_US			3000
 
+/*
+ * Vendor waveform file: checksum and base address (big endian), then the RAM
+ * image: version, start and end address of each waveform, samples at 24 kHz.
+ * The last waveform is the looped buzz, the others are one-shot clicks.
+ */
+#define AW8697_FW_NAME				"aw8697_haptic.bin"
+#define AW8697_FW_HDR_SIZE			4
+#define AW8697_FW_MAX_SIZE			4096
+#define AW8697_SAMPLES_PER_MS			24
+#define AW8697_MAX_CLICKS			16
+
+/* effects up to this length play a click, if the waveform file is there */
+#define AW8697_CLICK_MAX_MS			30
+/* a click is followed by a pause, so that clicks can't add up to a buzz */
+#define AW8697_CLICK_DUTY			4
+
+static unsigned int click = 1;
+module_param(click, uint, 0644);
+MODULE_PARM_DESC(click, "Click waveform for short effects (default 1, 0: the one closest in length)");
+
+static bool click_boost;
+module_param(click_boost, bool, 0644);
+MODULE_PARM_DESC(click_boost, "Use the boost converter for clicks, like the vendor");
+
 struct aw8697_data {
 	struct delayed_work play_work;
 	struct device *dev;
@@ -174,6 +200,16 @@ struct aw8697_data {
 	u16 playing;		/* set in the chip, play_work only */
 	unsigned long stop_at;	/* under the input event_lock */
 	ktime_t started;	/* when GO was last set */
+
+	u8 buzz_wave;		/* number of the looped waveform */
+	u8 num_clicks;
+	unsigned int click_ms[AW8697_MAX_CLICKS];
+	u8 click;		/* wanted, under the input event_lock */
+	u16 click_level;	/* under the input event_lock */
+	u16 gain;		/* under the input event_lock */
+	unsigned long next_click; /* under the input event_lock */
+	int (*memless_playback)(struct input_dev *dev, int id, int value);
+	void (*memless_set_gain)(struct input_dev *dev, u16 gain);
 	bool suspended;
 	bool dead;		/* held in reset after an I2C error */
 };
@@ -241,8 +277,10 @@ static int aw8697_stop(struct aw8697_data *haptics)
 	if (err)
 		return err;
 
-	err = regmap_set_bits(haptics->regmap, AW8697_SYSCTRL_REG,
-			      AW8697_SYSCTRL_WORK_MODE_STANDBY);
+	err = regmap_update_bits(haptics->regmap, AW8697_SYSCTRL_REG,
+				 AW8697_SYSCTRL_BST_MODE_BOOST |
+					AW8697_SYSCTRL_WORK_MODE_STANDBY,
+				 AW8697_SYSCTRL_WORK_MODE_STANDBY);
 	if (err)
 		return err;
 
@@ -250,10 +288,11 @@ static int aw8697_stop(struct aw8697_data *haptics)
 }
 
 /*
- * The boost converter stays in bypass: that is how the vendor's driver
- * plays anything that loops, and everything here loops.
+ * The boost converter stays in bypass for anything that loops, like in the
+ * vendor's driver. The vendor uses it for clicks; here that is optional.
  */
-static int aw8697_play(struct aw8697_data *haptics, u16 level)
+static int aw8697_play(struct aw8697_data *haptics, u8 wave, bool loop,
+		       bool boost, u16 level)
 {
 	unsigned int val;
 	int err;
@@ -264,7 +303,7 @@ static int aw8697_play(struct aw8697_data *haptics, u16 level)
 
 	err = regmap_update_bits(haptics->regmap, AW8697_WAVSEQ1_REG,
 				 AW8697_WAVSEQ_WAV_MASK,
-				 FIELD_PREP(AW8697_WAVSEQ_WAV_MASK, 1));
+				 FIELD_PREP(AW8697_WAVSEQ_WAV_MASK, wave));
 	if (err)
 		return err;
 
@@ -276,7 +315,7 @@ static int aw8697_play(struct aw8697_data *haptics, u16 level)
 	err = regmap_update_bits(haptics->regmap, AW8697_WAVLOOP1_REG,
 				 AW8697_WAVLOOP1_SEQ1_MASK,
 				 FIELD_PREP(AW8697_WAVLOOP1_SEQ1_MASK,
-					    AW8697_WAVLOOP_INFINITE));
+					    loop ? AW8697_WAVLOOP_INFINITE : 0));
 	if (err)
 		return err;
 
@@ -290,7 +329,8 @@ static int aw8697_play(struct aw8697_data *haptics, u16 level)
 					AW8697_SYSCTRL_BST_MODE_BOOST |
 					AW8697_SYSCTRL_WORK_MODE_STANDBY,
 				 FIELD_PREP(AW8697_SYSCTRL_PLAY_MODE_MASK,
-					    AW8697_SYSCTRL_PLAY_MODE_RAM));
+					    AW8697_SYSCTRL_PLAY_MODE_RAM) |
+				 (boost ? AW8697_SYSCTRL_BST_MODE_BOOST : 0));
 	if (err)
 		return err;
 
@@ -319,7 +359,8 @@ static void aw8697_play_work(struct work_struct *work)
 						   struct aw8697_data, play_work);
 	unsigned long now = jiffies, stop_at;
 	bool timeout = false;
-	u16 level;
+	u16 level, click_level;
+	u8 wave;
 	int err = 0;
 
 	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
@@ -329,16 +370,27 @@ static void aw8697_play_work(struct work_struct *work)
 			timeout = true;
 		}
 		level = haptics->level;
+		wave = haptics->click;
+		click_level = haptics->click_level;
+		haptics->click = 0;
 	}
 
 	if (timeout)
 		dev_info(haptics->dev, "Vibration stopped after %d s\n",
 			 AW8697_MAX_PLAY_TIME / HZ);
 
-	if (!level)
+	if (level) {
+		/* a buzz wins over a click */
+		wave = 0;
+		if (level != haptics->playing)
+			err = aw8697_play(haptics, haptics->buzz_wave, true,
+					  false, level);
+	} else if (wave) {
+		err = aw8697_play(haptics, wave, false,
+				  READ_ONCE(click_boost), click_level);
+	} else {
 		err = aw8697_stop(haptics);
-	else if (level != haptics->playing)
-		err = aw8697_play(haptics, level);
+	}
 
 	if (err) {
 		dev_err(haptics->dev, "Failed to set playback state: %d\n", err);
@@ -353,6 +405,67 @@ static void aw8697_play_work(struct work_struct *work)
 	/* a newer request that is already queued wins over the time limit */
 	if (level)
 		schedule_delayed_work(&haptics->play_work, stop_at - now);
+	else if (wave)	/* clicks end by themselves, then enter standby */
+		schedule_delayed_work(&haptics->play_work,
+				      msecs_to_jiffies(haptics->click_ms[wave - 1] + 10));
+}
+
+static u8 aw8697_find_click(struct aw8697_data *haptics, unsigned int ms)
+{
+	unsigned int forced = READ_ONCE(click);
+	int i, best = 0;
+
+	if (forced && forced <= haptics->num_clicks)
+		return forced;
+
+	for (i = 1; i < haptics->num_clicks; i++)
+		if (abs_diff(haptics->click_ms[i], ms) <
+		    abs_diff(haptics->click_ms[best], ms))
+			best = i;
+
+	return best + 1;
+}
+
+/* ff-memless doesn't tell how long an effect is: catch the short ones here */
+static int aw8697_playback(struct input_dev *dev, int id, int value)
+{
+	struct aw8697_data *haptics = input_get_drvdata(dev);
+	struct ff_effect *effect = &dev->ff->effects[id];
+	u16 level;
+	u8 wave;
+
+	lockdep_assert_held(&dev->event_lock);
+
+	if (value != 1 || !haptics->num_clicks || effect->type != FF_RUMBLE ||
+	    effect->replay.delay || !effect->replay.length ||
+	    effect->replay.length > AW8697_CLICK_MAX_MS)
+		return haptics->memless_playback(dev, id, value);
+
+	level = effect->u.rumble.strong_magnitude;
+	if (!level)
+		level = effect->u.rumble.weak_magnitude;
+	level = (u32)level * haptics->gain / U16_MAX;
+
+	if (!level || haptics->level || haptics->suspended || haptics->dead ||
+	    time_before(jiffies, haptics->next_click))
+		return 0;
+
+	wave = aw8697_find_click(haptics, effect->replay.length);
+	haptics->click = wave;
+	haptics->click_level = level;
+	haptics->next_click = jiffies +
+		msecs_to_jiffies(haptics->click_ms[wave - 1] * AW8697_CLICK_DUTY);
+	mod_delayed_work(system_percpu_wq, &haptics->play_work, 0);
+
+	return 0;
+}
+
+static void aw8697_set_gain(struct input_dev *dev, u16 gain)
+{
+	struct aw8697_data *haptics = input_get_drvdata(dev);
+
+	haptics->gain = gain;
+	haptics->memless_set_gain(dev, gain);
 }
 
 static int aw8697_play_effect(struct input_dev *dev, void *data,
@@ -384,6 +497,7 @@ static void aw8697_halt(struct aw8697_data *haptics)
 	cancel_delayed_work_sync(&haptics->play_work);
 	haptics->level = 0;
 	haptics->playing = 0;
+	haptics->click = 0;
 
 	if (haptics->dead)
 		return;
@@ -478,6 +592,84 @@ static int aw8697_hw_init(struct aw8697_data *haptics)
 	return 0;
 }
 
+static int aw8697_check_firmware(struct aw8697_data *haptics,
+				 const struct firmware *fw)
+{
+	const u8 *ram = fw->data + AW8697_FW_HDR_SIZE;
+	unsigned int size, table, start, end, sum = 0;
+	int i, waves;
+
+	if (fw->size < AW8697_FW_HDR_SIZE + 9 || fw->size > AW8697_FW_MAX_SIZE)
+		return -EINVAL;
+
+	for (i = 2; i < fw->size; i++)
+		sum += fw->data[i];
+	if ((sum & 0xffff) != get_unaligned_be16(fw->data) ||
+	    get_unaligned_be16(fw->data + 2) != AW8697_RAM_BASE_ADDR)
+		return -EINVAL;
+
+	/* the samples start right after the address table */
+	size = fw->size - AW8697_FW_HDR_SIZE;
+	table = get_unaligned_be16(ram + 1) - AW8697_RAM_BASE_ADDR;
+	if (table > size || table % 4 != 1)
+		return -EINVAL;
+	waves = table / 4;
+	if (waves < 2 || waves > AW8697_MAX_CLICKS + 1)
+		return -EINVAL;
+
+	for (i = 0; i < waves; i++) {
+		start = get_unaligned_be16(ram + 1 + 4 * i) - AW8697_RAM_BASE_ADDR;
+		end = get_unaligned_be16(ram + 3 + 4 * i) - AW8697_RAM_BASE_ADDR;
+		if (start < table || end < start || end >= size)
+			return -EINVAL;
+		if (i == waves - 1)
+			break;
+		start = DIV_ROUND_CLOSEST(end - start + 1, AW8697_SAMPLES_PER_MS);
+		if (!start || start > AW8697_CLICK_MAX_MS)
+			return -EINVAL;
+		haptics->click_ms[i] = start;
+	}
+
+	haptics->num_clicks = waves - 1;
+	haptics->buzz_wave = waves;
+
+	return 0;
+}
+
+static int aw8697_ram_write(struct aw8697_data *haptics)
+{
+	const struct firmware *fw;
+	int err;
+
+	haptics->buzz_wave = 1;
+
+	if (!firmware_request_nowarn(&fw, AW8697_FW_NAME, haptics->dev)) {
+		err = aw8697_check_firmware(haptics, fw);
+		if (err)
+			dev_warn(haptics->dev, "%s is not valid, no clicks\n",
+				 AW8697_FW_NAME);
+		else
+			err = regmap_noinc_write(haptics->regmap,
+						 AW8697_RAMDATA_REG,
+						 fw->data + AW8697_FW_HDR_SIZE,
+						 fw->size - AW8697_FW_HDR_SIZE);
+		release_firmware(fw);
+		if (haptics->num_clicks) {
+			dev_info(haptics->dev, "%d click waveforms\n",
+				 haptics->num_clicks);
+			return err;
+		}
+	}
+
+	err = regmap_noinc_write(haptics->regmap, AW8697_RAMDATA_REG,
+				 &aw8697_sram_header, sizeof(aw8697_sram_header));
+	if (err)
+		return err;
+
+	return regmap_noinc_write(haptics->regmap, AW8697_RAMDATA_REG,
+				  aw8697_waveform, ARRAY_SIZE(aw8697_waveform));
+}
+
 static int aw8697_ram_init(struct aw8697_data *haptics)
 {
 	int err;
@@ -507,13 +699,7 @@ static int aw8697_ram_init(struct aw8697_data *haptics)
 	if (err)
 		return err;
 
-	err = regmap_noinc_write(haptics->regmap, AW8697_RAMDATA_REG,
-				 &aw8697_sram_header, sizeof(aw8697_sram_header));
-	if (err)
-		return err;
-
-	err = regmap_noinc_write(haptics->regmap, AW8697_RAMDATA_REG,
-				 aw8697_waveform, ARRAY_SIZE(aw8697_waveform));
+	err = aw8697_ram_write(haptics);
 	if (err)
 		return err;
 
@@ -807,6 +993,13 @@ static int aw8697_probe(struct i2c_client *client)
 	if (err)
 		return dev_err_probe(dev, err, "Failed to create FF device\n");
 
+	haptics->gain = U16_MAX;
+	haptics->next_click = jiffies;
+	haptics->memless_playback = haptics->input_dev->ff->playback;
+	haptics->memless_set_gain = haptics->input_dev->ff->set_gain;
+	haptics->input_dev->ff->playback = aw8697_playback;
+	haptics->input_dev->ff->set_gain = aw8697_set_gain;
+
 	err = input_register_device(haptics->input_dev);
 	if (err)
 		return dev_err_probe(dev, err, "Failed to register input device\n");
@@ -878,4 +1071,5 @@ module_i2c_driver(aw8697_driver);
 
 MODULE_AUTHOR("Armandas Kvietkus <armandas.kvietkus@proton.me>");
 MODULE_DESCRIPTION("Awinic AW8697 LRA haptics driver");
+MODULE_FIRMWARE(AW8697_FW_NAME);
 MODULE_LICENSE("GPL");

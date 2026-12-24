@@ -13,8 +13,10 @@
 
 #include <dt-bindings/clock/mediatek,mt6877-clk.h>
 #include <linux/clk-provider.h>
+#include <linux/io.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 
@@ -55,11 +57,76 @@ static const struct mtk_pll_data mfg_plls[] = {
 	       MFGPLL4_CON0, MFGPLL4_CON1, MFGPLL4_CON3),
 };
 
+/*
+ * The rate settings may not survive the power domain going off, and the clock
+ * core would not notice: keep them here. The PLLs are stopped in both
+ * callbacks, the clock core holds the device while one is prepared.
+ */
+static const u16 mfgpll_rate_regs[] = { MFGPLL1_CON1, MFGPLL4_CON1 };
+#define MFGPLL_PCW_CHG	BIT(31)
+
+struct mfgpll_priv {
+	struct clk_hw_onecell_data *clk_data;
+	void __iomem *base;
+	u32 rate[ARRAY_SIZE(mfgpll_rate_regs)];
+	bool saved;
+};
+
+static int clk_mt6877_mfgpll_suspend(struct device *dev)
+{
+	struct mfgpll_priv *priv = dev_get_drvdata(dev);
+	unsigned int i;
+
+	if (!priv)
+		return 0;
+
+	for (i = 0; i < ARRAY_SIZE(mfgpll_rate_regs); i++)
+		priv->rate[i] = readl(priv->base + mfgpll_rate_regs[i]);
+	priv->saved = true;
+
+	return 0;
+}
+
+static int clk_mt6877_mfgpll_resume(struct device *dev)
+{
+	struct mfgpll_priv *priv = dev_get_drvdata(dev);
+	unsigned int i;
+	u32 val;
+
+	if (!priv || !priv->saved)
+		return 0;
+
+	for (i = 0; i < ARRAY_SIZE(mfgpll_rate_regs); i++) {
+		val = readl(priv->base + mfgpll_rate_regs[i]);
+		if (!((val ^ priv->rate[i]) & ~MFGPLL_PCW_CHG))
+			continue;
+		dev_dbg(dev, "%#x: lost %#x, now %#x\n", mfgpll_rate_regs[i],
+			priv->rate[i], val);
+		writel(priv->rate[i] | MFGPLL_PCW_CHG,
+		       priv->base + mfgpll_rate_regs[i]);
+	}
+
+	return 0;
+}
+
+static const struct dev_pm_ops clk_mt6877_mfgpll_pm_ops = {
+	RUNTIME_PM_OPS(clk_mt6877_mfgpll_suspend, clk_mt6877_mfgpll_resume, NULL)
+};
+
 static int clk_mt6877_mfgpll_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct clk_hw_onecell_data *clk_data;
+	struct mfgpll_priv *priv;
 	int r;
+
+	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
+	if (!priv)
+		return -ENOMEM;
+
+	priv->base = devm_of_iomap(dev, dev->of_node, 0, NULL);
+	if (IS_ERR(priv->base))
+		return PTR_ERR(priv->base);
 
 	r = devm_pm_runtime_enable(dev);
 	if (r)
@@ -77,7 +144,8 @@ static int clk_mt6877_mfgpll_probe(struct platform_device *pdev)
 	if (r)
 		goto unregister_plls;
 
-	platform_set_drvdata(pdev, clk_data);
+	priv->clk_data = clk_data;
+	platform_set_drvdata(pdev, priv);
 	return 0;
 
 unregister_plls:
@@ -89,7 +157,8 @@ free_clk_data:
 
 static void clk_mt6877_mfgpll_remove(struct platform_device *pdev)
 {
-	struct clk_hw_onecell_data *clk_data = platform_get_drvdata(pdev);
+	struct mfgpll_priv *priv = platform_get_drvdata(pdev);
+	struct clk_hw_onecell_data *clk_data = priv->clk_data;
 
 	of_clk_del_provider(pdev->dev.of_node);
 	mtk_clk_unregister_plls(mfg_plls, ARRAY_SIZE(mfg_plls), clk_data);
@@ -108,6 +177,7 @@ static struct platform_driver clk_mt6877_mfgpll_drv = {
 	.driver = {
 		.name = "clk-mt6877-mfgpll",
 		.of_match_table = of_match_clk_mt6877_mfgpll,
+		.pm = pm_ptr(&clk_mt6877_mfgpll_pm_ops),
 	},
 };
 module_platform_driver(clk_mt6877_mfgpll_drv);

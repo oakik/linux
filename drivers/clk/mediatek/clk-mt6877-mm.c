@@ -66,6 +66,7 @@ static const struct mtk_gate mm_clks[] = {
 static const struct mtk_clk_desc mm_desc = {
 	.clks = mm_clks,
 	.num_clks = ARRAY_SIZE(mm_clks),
+	.need_runtime_pm = true,	/* registers are in the display power domain */
 };
 
 static const struct platform_device_id clk_mt6877_mm_id_table[] = {

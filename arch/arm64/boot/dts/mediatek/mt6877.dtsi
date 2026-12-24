@@ -317,6 +317,13 @@
 				};
 
 				/* Left on by LK, which scans out the boot logo. */
+				/* unused, left on by the bootloader */
+				power-domain@MT6877_POWER_DOMAIN_MODEM {
+					reg = <MT6877_POWER_DOMAIN_MODEM>;
+					mediatek,infracfg = <&infracfg_ao>;
+					#power-domain-cells = <0>;
+				};
+
 				disp_pd: power-domain@MT6877_POWER_DOMAIN_DISP {
 					reg = <MT6877_POWER_DOMAIN_DISP>;
 					clocks = <&topckgen CLK_TOP_DISP0_SEL>;

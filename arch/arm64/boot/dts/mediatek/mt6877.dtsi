@@ -326,8 +326,10 @@
 
 				disp_pd: power-domain@MT6877_POWER_DOMAIN_DISP {
 					reg = <MT6877_POWER_DOMAIN_DISP>;
-					clocks = <&topckgen CLK_TOP_DISP0_SEL>;
-					clock-names = "disp";
+					/* bus protection needs the MDP clock, too */
+					clocks = <&topckgen CLK_TOP_DISP0_SEL>,
+						 <&topckgen CLK_TOP_MDP0_SEL>;
+					clock-names = "disp", "mdp";
 					mediatek,infracfg = <&infracfg_ao>;
 					#address-cells = <1>;
 					#size-cells = <0>;

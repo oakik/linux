@@ -11,6 +11,7 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/math.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/regulator/consumer.h>
@@ -22,6 +23,12 @@
 #include <drm/drm_probe_helper.h>
 
 #define K16_MAX_BRIGHTNESS	2047
+/*
+ * Panel level for brightness 0. Level 0 is black, which leaves the user
+ * without a visible slider to turn it up again. 8 is the lowest level the
+ * vendor driver treats as normal, and still readable indoors.
+ */
+#define K16_MIN_LEVEL		8
 
 struct k16_panel {
 	struct drm_panel panel;
@@ -230,11 +237,18 @@ static const struct drm_panel_funcs k16_panel_funcs = {
 static int k16_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
-	u16 brightness = backlight_get_brightness(bl);
+	u16 level = 0;
 	int ret;
 
+	/* 0..max is spread over the visible levels; black only when blanked */
+	if (!backlight_is_blank(bl))
+		level = K16_MIN_LEVEL +
+			DIV_ROUND_CLOSEST(backlight_get_brightness(bl) *
+					  (K16_MAX_BRIGHTNESS - K16_MIN_LEVEL),
+					  K16_MAX_BRIGHTNESS);
+
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
-	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
+	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, level);
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 
 	return ret;

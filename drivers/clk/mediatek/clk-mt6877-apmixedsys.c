@@ -2,7 +2,9 @@
 //
 // Copyright (c) 2025 Ivaylo Ivanov <ivo.ivanov.ivanov1@gmail.com>
 
+#include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/init.h>
 #include <linux/platform_device.h>
 #include <dt-bindings/clock/mediatek,mt6877-clk.h>
 
@@ -184,6 +186,42 @@ static const struct mtk_pll_data plls[] = {
 		USBPLL_CON1, 0, 22),
 };
 
+/*
+ * The bootloader leaves these running and nothing uses them. The clock core
+ * would stop them, but not with clk_ignore_unused, which is still needed for
+ * gates. Taking and dropping a reference stops a PLL that has no other user;
+ * a driver that needs one later starts it again. TVDPLL is not listed: the
+ * display power domain uses it and stops it.
+ */
+static const u8 mt6877_idle_plls[] = {
+	CLK_APMIXED_MSDCPLL, CLK_APMIXED_MMPLL, CLK_APMIXED_ADSPPLL,
+	CLK_APMIXED_APLL1, CLK_APMIXED_APLL2,
+};
+
+static struct clk_hw_onecell_data *mt6877_apmixed_clks;
+
+static int __init mt6877_stop_idle_plls(void)
+{
+	unsigned int i;
+
+	if (!mt6877_apmixed_clks)
+		return 0;
+
+	for (i = 0; i < ARRAY_SIZE(mt6877_idle_plls); i++) {
+		struct clk_hw *hw = mt6877_apmixed_clks->hws[mt6877_idle_plls[i]];
+		struct clk *clk = clk_hw_get_clk(hw, "idle-pll");
+
+		if (IS_ERR(clk))
+			continue;
+		if (!clk_prepare_enable(clk))
+			clk_disable_unprepare(clk);
+		clk_put(clk);
+	}
+
+	return 0;
+}
+late_initcall_sync(mt6877_stop_idle_plls);
+
 static const struct of_device_id of_match_clk_mt6877_apmixed[] = {
 	{ .compatible = "mediatek,mt6877-apmixedsys", },
 	{}
@@ -209,6 +247,7 @@ static int clk_mt6877_apmixed_probe(struct platform_device *pdev)
 		goto unregister_plls;
 
 	platform_set_drvdata(pdev, clk_data);
+	mt6877_apmixed_clks = clk_data;
 
 	return r;
 

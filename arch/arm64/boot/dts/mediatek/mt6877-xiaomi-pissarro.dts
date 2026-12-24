@@ -132,8 +132,10 @@
 		reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
 		vdd-supply = <&mt6360_ldo2>;
 		vddio-supply = <&touch_vddio>;
-		pinctrl-names = "default";
+		panel = <&panel>;
+		pinctrl-names = "default", "sleep";
 		pinctrl-0 = <&touch_pins>;
+		pinctrl-1 = <&touch_sleep_pins>;
 
 		/* the controller reports 1/8 pixel units */
 		touchscreen-size-x = <8640>;
@@ -269,6 +271,20 @@
 		};
 	};
 
+	/* the controller has no power: nothing drives the interrupt line */
+	touch_sleep_pins: touch-sleep-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO14__FUNC_GPIO14>;
+			input-enable;
+			bias-pull-down;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO15__FUNC_GPIO15>;
+			output-low;
+		};
+	};
+
 	panel_pins: panel-pins {
 		pins-reset {
 			pinmux = <PINMUX_GPIO40__FUNC_GPIO40>;
@@ -300,7 +316,7 @@
 	 * This phone has one of two panels (k16_38_0c_0a or _0e_0b); LK
 	 * names it on the command line. This one is 0c_0a.
 	 */
-	panel@0 {
+	panel: panel@0 {
 		compatible = "xiaomi,k16-38-0c-0a";
 		reg = <0>;
 		reset-gpios = <&pio 40 GPIO_ACTIVE_LOW>;

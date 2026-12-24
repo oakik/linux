@@ -8,6 +8,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/soc/mediatek/mtk-mmsys.h>
 #include <linux/soc/mediatek/mtk-mutex.h>
@@ -1167,7 +1168,8 @@ static int mtk_mutex_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, mtx);
 
-	return 0;
+	/* no callbacks: only lets the power domain see that it is unused */
+	return devm_pm_runtime_enable(dev);
 }
 
 static const struct of_device_id mutex_driver_dt_match[] = {

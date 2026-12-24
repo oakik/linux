@@ -177,6 +177,26 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6877[] = {
 		},
 		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
 	},
+	[MT6877_POWER_DOMAIN_MODEM] = {
+		.name = "modem",
+		.sta_mask = BIT(0),
+		.ctl_offs = 0xe00,
+		.pwr_sta_offs = MT6877_PWR_STATUS,
+		.pwr_sta2nd_offs = MT6877_PWR_STATUS_2ND,
+		.sram_pdn_bits = 0,
+		.sram_pdn_ack_bits = 0,
+		.bp_cfg = {
+			BUS_PROT_WR_IGN(INFRA, BIT(7),
+				    MT8192_TOP_AXI_PROT_EN_SET, MT8192_TOP_AXI_PROT_EN_CLR,
+				    MT8192_TOP_AXI_PROT_EN_STA1),
+			BUS_PROT_WR_IGN(INFRA, BIT(2) | BIT(16) | BIT(24),
+				    MT8192_TOP_AXI_PROT_EN_VDNR_SET, MT8192_TOP_AXI_PROT_EN_VDNR_CLR,
+				    MT8192_TOP_AXI_PROT_EN_VDNR_STA1),
+		},
+		.ext_buck_iso_offs = 0xee8,
+		.ext_buck_iso_mask = BIT(0) | BIT(1),
+		.caps = MTK_SCPD_MODEM_PWRSEQ | MTK_SCPD_EXT_BUCK_ISO,
+	},
 };
 
 static const struct scpsys_soc_data mt6877_scpsys_data = {

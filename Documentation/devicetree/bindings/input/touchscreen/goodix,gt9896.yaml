@@ -63,6 +63,7 @@ examples:
             reset-gpios = <&pio 15 GPIO_ACTIVE_LOW>;
             vdd-supply = <&ldo2>;
             vddio-supply = <&touch_vddio>;
+            panel = <&panel>;
             touchscreen-size-x = <8640>;
             touchscreen-size-y = <19200>;
         };

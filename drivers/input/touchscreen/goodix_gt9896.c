@@ -15,15 +15,22 @@
 #include <linux/input/touchscreen.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/regulator/consumer.h>
 #include <linux/unaligned.h>
+#include <linux/workqueue.h>
+
+#include <drm/drm_panel.h>
 
 #define GT9896_REG_PID		0x4022
+#define GT9896_REG_COMMAND	0x4160
 #define GT9896_REG_ESD		0x4166
 #define GT9896_REG_EVENT	0x4180
 
 #define GT9896_PID		"9896"
 #define GT9896_PID_LEN		4
+
+#define GT9896_CMD_SLEEP	0x05
 
 #define GT9896_HEAD_LEN		8
 #define GT9896_CONTACT_LEN	8
@@ -35,6 +42,7 @@
 #define GT9896_EVENT_GESTURE	BIT(5)
 
 #define GT9896_POWER_ON_DELAY_US	100
+#define GT9896_POWER_OFF_DELAY_US	5000
 #define GT9896_RESET_LOW_US		2000
 #define GT9896_BOOT_DELAY_MS		100
 
@@ -44,6 +52,9 @@ struct gt9896 {
 	struct touchscreen_properties props;
 	struct regulator_bulk_data supplies[2];
 	struct gpio_desc *reset_gpio;
+	struct drm_panel_follower follower;
+	struct work_struct wake_work;
+	bool asleep;
 };
 
 static int gt9896_read(struct gt9896 *ts, u16 reg, void *buf, size_t len)
@@ -174,6 +185,14 @@ clear:
 	return IRQ_HANDLED;
 }
 
+static void gt9896_reset(struct gt9896 *ts)
+{
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	usleep_range(GT9896_RESET_LOW_US, 2 * GT9896_RESET_LOW_US);
+	gpiod_set_value_cansleep(ts->reset_gpio, 0);
+	msleep(GT9896_BOOT_DELAY_MS);
+}
+
 static int gt9896_power_on(struct gt9896 *ts)
 {
 	int ret;
@@ -190,21 +209,26 @@ static int gt9896_power_on(struct gt9896 *ts)
 		return ret;
 	}
 
-	gpiod_set_value_cansleep(ts->reset_gpio, 1);
-	usleep_range(GT9896_RESET_LOW_US, 2 * GT9896_RESET_LOW_US);
-	gpiod_set_value_cansleep(ts->reset_gpio, 0);
-	msleep(GT9896_BOOT_DELAY_MS);
+	gt9896_reset(ts);
 
 	return 0;
 }
 
-static void gt9896_power_off(void *data)
+/* analog (vdd) first here too, as the vendor driver */
+static void gt9896_power_off(struct gt9896 *ts)
+{
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	regulator_disable(ts->supplies[0].consumer);
+	usleep_range(GT9896_POWER_OFF_DELAY_US, GT9896_POWER_OFF_DELAY_US + 1000);
+	regulator_disable(ts->supplies[1].consumer);
+}
+
+static void gt9896_power_off_action(void *data)
 {
 	struct gt9896 *ts = data;
 
-	gpiod_set_value_cansleep(ts->reset_gpio, 1);
-	regulator_disable(ts->supplies[1].consumer);
-	regulator_disable(ts->supplies[0].consumer);
+	if (!ts->asleep)
+		gt9896_power_off(ts);
 }
 
 static int gt9896_input_init(struct gt9896 *ts)
@@ -240,6 +264,87 @@ static int gt9896_input_init(struct gt9896 *ts)
 	return input_register_device(ts->input);
 }
 
+/* Command byte, be16 argument (0), be16 sum of the three bytes before it. */
+static int gt9896_send_sleep(struct gt9896 *ts)
+{
+	u8 buf[7] = {};
+	int ret;
+
+	put_unaligned_be16(GT9896_REG_COMMAND, buf);
+	buf[2] = GT9896_CMD_SLEEP;
+	put_unaligned_be16(GT9896_CMD_SLEEP, &buf[5]);
+	ret = i2c_master_send(ts->client, buf, sizeof(buf));
+	if (ret == sizeof(buf))
+		return 0;
+	return ret < 0 ? ret : -EIO;
+}
+
+/* The controller takes 100 ms to start: don't hold up the panel. */
+static void gt9896_wake_work(struct work_struct *work)
+{
+	struct gt9896 *ts = container_of(work, struct gt9896, wake_work);
+	int ret;
+
+	pinctrl_pm_select_default_state(&ts->client->dev);
+	ret = gt9896_power_on(ts);
+	if (ret) {
+		/* still off; the next panel enable tries again */
+		dev_err(&ts->client->dev, "failed to power on: %d\n", ret);
+		return;
+	}
+	gt9896_write_u8(ts, GT9896_REG_ESD, 0);
+	ts->asleep = false;
+	enable_irq(ts->client->irq);
+}
+
+static int gt9896_panel_enabled(struct drm_panel_follower *follower)
+{
+	struct gt9896 *ts = container_of(follower, struct gt9896, follower);
+
+	/* the first call finds the controller awake from probe */
+	if (ts->asleep)
+		schedule_work(&ts->wake_work);
+
+	return 0;
+}
+
+static int gt9896_panel_disabling(struct drm_panel_follower *follower)
+{
+	struct gt9896 *ts = container_of(follower, struct gt9896, follower);
+	int ret;
+
+	flush_work(&ts->wake_work);
+	if (ts->asleep)
+		return 0;
+
+	disable_irq(ts->client->irq);
+	/* lift all contacts */
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+
+	ret = gt9896_send_sleep(ts);
+	if (ret)
+		dev_warn(&ts->client->dev, "failed to enter sleep: %d\n", ret);
+	gt9896_power_off(ts);
+	/* the interrupt line has no driver now: pull it down */
+	pinctrl_pm_select_sleep_state(&ts->client->dev);
+	ts->asleep = true;
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs gt9896_follower_funcs = {
+	.panel_enabled = gt9896_panel_enabled,
+	.panel_disabling = gt9896_panel_disabling,
+};
+
+static void gt9896_cancel_wake(void *data)
+{
+	struct gt9896 *ts = data;
+
+	cancel_work_sync(&ts->wake_work);
+}
+
 static int gt9896_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
@@ -268,7 +373,7 @@ static int gt9896_probe(struct i2c_client *client)
 	ret = gt9896_power_on(ts);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to power on\n");
-	ret = devm_add_action_or_reset(dev, gt9896_power_off, ts);
+	ret = devm_add_action_or_reset(dev, gt9896_power_off_action, ts);
 	if (ret)
 		return ret;
 
@@ -290,6 +395,17 @@ static int gt9896_probe(struct i2c_client *client)
 					IRQF_ONESHOT, "gt9896", ts);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to request irq\n");
+
+	INIT_WORK(&ts->wake_work, gt9896_wake_work);
+	if (drm_is_panel_follower(dev)) {
+		ret = devm_add_action_or_reset(dev, gt9896_cancel_wake, ts);
+		if (ret)
+			return ret;
+		ts->follower.funcs = &gt9896_follower_funcs;
+		ret = devm_drm_panel_add_follower(dev, &ts->follower);
+		if (ret)
+			return dev_err_probe(dev, ret, "failed to follow the panel\n");
+	}
 
 	dev_info(dev, "GT9896 ready\n");
 	return 0;

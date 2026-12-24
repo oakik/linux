@@ -338,17 +338,42 @@ static int ufs_mtk_bind_mphy(struct ufs_hba *hba)
 	return err;
 }
 
+/*
+ * DEBUG (not for upstream): MT6877 firmware. The vendor kernel only knows the
+ * device reset and the reference clock call, without a stage argument: "on"
+ * before the clock request, "off" after the release. Don't make any of the
+ * newer calls; DEVICE_PWR_CTRL may change the mode of supply rails.
+ */
+static bool ufs_mtk_is_mt6877(struct ufs_hba *hba)
+{
+	return of_device_is_compatible(hba->dev->of_node,
+				       "mediatek,mt6877-ufshci");
+}
+
+static void ufs_mtk_notify_ref_clk(struct ufs_hba *hba, bool on,
+				   enum ufs_notify_change_status stage)
+{
+	struct arm_smccc_res res;
+
+	if (ufs_mtk_is_mt6877(hba)) {
+		if (on == (stage == PRE_CHANGE))
+			ufs_mtk_smc(UFS_MTK_SIP_REF_CLK_NOTIFICATION, &res, on);
+		return;
+	}
+
+	ufs_mtk_ref_clk_notify(on, stage, res);
+}
+
 static int ufs_mtk_setup_ref_clk(struct ufs_hba *hba, bool on)
 {
 	struct ufs_mtk_host *host = ufshcd_get_variant(hba);
-	struct arm_smccc_res res;
 	ktime_t timeout, time_checked;
 	u32 value;
 
 	if (host->ref_clk_enabled == on)
 		return 0;
 
-	ufs_mtk_ref_clk_notify(on, PRE_CHANGE, res);
+	ufs_mtk_notify_ref_clk(hba, on, PRE_CHANGE);
 
 	if (on) {
 		ufshcd_writel(hba, REFCLK_REQUEST, REG_UFS_REFCLK_CTRL);
@@ -379,7 +404,7 @@ static int ufs_mtk_setup_ref_clk(struct ufs_hba *hba, bool on)
 	 * set ref_clk_enabled directly.(keep DIFN disable, keep resource)
 	 */
 	if (on)
-		ufs_mtk_ref_clk_notify(false, POST_CHANGE, res);
+		ufs_mtk_notify_ref_clk(hba, false, POST_CHANGE);
 	else
 		host->ref_clk_enabled = false;
 
@@ -390,7 +415,7 @@ out:
 	if (on)
 		ufshcd_delay_us(host->ref_clk_ungating_wait_us, 10);
 
-	ufs_mtk_ref_clk_notify(on, POST_CHANGE, res);
+	ufs_mtk_notify_ref_clk(hba, on, POST_CHANGE);
 
 	return 0;
 }
@@ -1310,15 +1335,16 @@ static int ufs_mtk_init(struct ufs_hba *hba)
 
 	/*
 	 * DEBUG (not for upstream): MT6877 bring-up. Keep the controller
-	 * simple until the basics work: no runtime suspend, clock gating,
-	 * clock scaling or WriteBooster.
+	 * simple: no clock gating, clock scaling or WriteBooster. Runtime
+	 * suspend after 2 s, as in the vendor kernel.
 	 */
-	if (of_device_is_compatible(dev->of_node, "mediatek,mt6877-ufshci"))
-		hba->caps &= ~(UFSHCD_CAP_RPM_AUTOSUSPEND |
-			       UFSHCD_CAP_CLK_GATING |
+	if (ufs_mtk_is_mt6877(hba)) {
+		shost->rpm_autosuspend_delay = 2000;
+		hba->caps &= ~(UFSHCD_CAP_CLK_GATING |
 			       UFSHCD_CAP_HIBERN8_WITH_CLK_GATING |
 			       UFSHCD_CAP_CLK_SCALING |
 			       UFSHCD_CAP_WB_EN);
+	}
 
 	ufs_mtk_init_clocks(hba);
 
@@ -1802,6 +1828,9 @@ static void ufs_mtk_vsx_set_lpm(struct ufs_hba *hba, bool lpm)
 {
 	struct arm_smccc_res res;
 
+	if (ufs_mtk_is_mt6877(hba))
+		return;
+
 	ufs_mtk_device_pwr_ctrl(!lpm,
 				(unsigned long)hba->dev_info.wspecversion,
 				res);
@@ -1876,7 +1905,8 @@ static int ufs_mtk_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 	if (ufshcd_is_link_off(hba))
 		ufs_mtk_device_reset_ctrl(0, res);
 
-	ufs_mtk_sram_pwr_ctrl(false, res);
+	if (!ufs_mtk_is_mt6877(hba))
+		ufs_mtk_sram_pwr_ctrl(false, res);
 
 	/* Release pm_qos/clk if in scale-up mode during suspend */
 	if (ufshcd_is_clkscaling_supported(hba) && (host->clk_scale_up)) {
@@ -1907,7 +1937,8 @@ static int ufs_mtk_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	if (hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL)
 		ufs_mtk_dev_vreg_set_lpm(hba, false);
 
-	ufs_mtk_sram_pwr_ctrl(true, res);
+	if (!ufs_mtk_is_mt6877(hba))
+		ufs_mtk_sram_pwr_ctrl(true, res);
 
 	err = ufs_mtk_mphy_power_on(hba, true);
 	if (err)

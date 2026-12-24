@@ -145,6 +145,39 @@ unprepare_clock:
 	return err;
 }
 
+/* Everything panfrost_clk_init() enabled and prepared */
+static int panfrost_clks_restore(struct panfrost_device *pfdev)
+{
+	int err;
+
+	err = clk_prepare(pfdev->clock);
+	if (err)
+		return err;
+
+	err = clk_prepare(pfdev->bus_clock);
+	if (err)
+		goto unprepare_clock;
+
+	err = clk_prepare(pfdev->bus_ace_clock);
+	if (err)
+		goto unprepare_bus_clock;
+
+	err = panfrost_clks_enable(pfdev, true);
+	if (err)
+		goto unprepare_bus_ace_clock;
+
+	return 0;
+
+unprepare_bus_ace_clock:
+	clk_unprepare(pfdev->bus_ace_clock);
+unprepare_bus_clock:
+	clk_unprepare(pfdev->bus_clock);
+unprepare_clock:
+	clk_unprepare(pfdev->clock);
+
+	return err;
+}
+
 /*
  * Some SoCs (MT6877) need the GPU clocked from a slow, stable source while
  * shader cores change power state or the GPU PLL changes rate; at full
@@ -572,6 +605,18 @@ static int panfrost_device_runtime_resume(struct device *dev)
 		}
 	}
 
+	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_RT)) {
+		ret = panfrost_clks_restore(pfdev);
+		if (ret)
+			return ret;
+		/* the PLL runs again: leave the parking clock */
+		ret = panfrost_clk_park(pfdev, false);
+		if (ret) {
+			panfrost_clk_fini(pfdev);
+			return ret;
+		}
+	}
+
 	panfrost_device_reset(pfdev, true);
 	panfrost_devfreq_resume(pfdev);
 
@@ -594,6 +639,12 @@ static int panfrost_device_runtime_suspend(struct device *dev)
 	if (pfdev->comp->pm_features & BIT(GPU_PM_RT)) {
 		panfrost_clks_disable(pfdev, true);
 		reset_control_assert(pfdev->rstc);
+	}
+
+	if (pfdev->comp->pm_features & BIT(GPU_PM_CLK_RT)) {
+		/* never leave the mux on a stopped PLL */
+		panfrost_clk_park(pfdev, true);
+		panfrost_clk_fini(pfdev);
 	}
 
 	return 0;

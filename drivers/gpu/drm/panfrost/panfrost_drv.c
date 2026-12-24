@@ -961,14 +961,16 @@ static const struct panfrost_compatible mediatek_mt8188_data = {
  * MT6877: Mali-G68 MC4 with four core domains. The GPU rails (MT6359 VPROC2,
  * VSRAM_MD) are always-on, so no GPU_PM_VREG_OFF. Shader power transitions
  * and PLL rate changes need the clock parked (the vendor kernel's
- * SHADER_PWR_CTL_WA): without it the GPU hangs above ~400 MHz.
+ * SHADER_PWR_CTL_WA): without it the GPU hangs above ~400 MHz. The PLL and
+ * the bus gate sit in the parent of the core domains, which only goes off
+ * when both clocks are unprepared.
  */
 static const struct panfrost_compatible mediatek_mt6877_data = {
 	.num_supplies = ARRAY_SIZE(default_supplies) - 1,
 	.supply_names = default_supplies,
 	.num_pm_domains = 4,
 	.pm_domain_names = mediatek_pm_domains,
-	.pm_features = BIT(GPU_PM_CLK_DIS) | BIT(GPU_PM_CLK_PARK),
+	.pm_features = BIT(GPU_PM_CLK_RT) | BIT(GPU_PM_CLK_PARK),
 	.gpu_quirks = BIT(GPU_QUIRK_FORCE_AARCH64_PGTABLE),
 };
 

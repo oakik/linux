@@ -43,6 +43,9 @@ enum panfrost_drv_comp_bits {
  * @GPU_PM_VREG_OFF: Allow turning off regulators during system suspend
  * @GPU_PM_RT: Allow disabling clocks and asserting the reset control during
  *  system runtime suspend
+ * @GPU_PM_CLK_RT: Disable and unprepare all clocks during runtime suspend, so
+ *   that their provider can power down too. Covers system suspend; don't
+ *   combine with GPU_PM_CLK_DIS or GPU_PM_RT.
  * @GPU_PM_CLK_PARK: Switch the GPU clock mux ("mux" clock) to a slow parking
  *  clock ("park") while shader cores power up or down and while the core
  *  clock changes rate; the core clock is the mux's running parent
@@ -52,6 +55,7 @@ enum panfrost_gpu_pm {
 	GPU_PM_VREG_OFF,
 	GPU_PM_RT,
 	GPU_PM_CLK_PARK,
+	GPU_PM_CLK_RT,
 };
 
 /**

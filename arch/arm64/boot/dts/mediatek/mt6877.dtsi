@@ -536,7 +536,8 @@
 			 * (host_ck): device mode works with APDMA gated, and host
 			 * mode is not used yet.
 			 */
-			clocks = <&infracfg_ao CLK_IFRAO_SSUSB>, <&clk26m>;
+			clocks = <&infracfg_ao CLK_IFRAO_SSUSB>,
+				 <&apmixedsys CLK_APMIXED_USBPLL>;
 			clock-names = "sys_ck", "ref_ck";
 			status = "disabled";
 		};

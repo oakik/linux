@@ -16,10 +16,13 @@
  */
 
 #include <linux/bits.h>
+#include <linux/cpu.h>
 #include <linux/cpufreq.h>
+#include <linux/energy_model.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/math.h>
+#include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -398,6 +401,58 @@ static int mcupm_cpufreq_init(struct cpufreq_policy *policy)
 	return 0;
 }
 
+/*
+ * Energy model: power of one busy CPU, C * f * V^2, with the voltages the
+ * firmware was given (table or per-board). Lowest OPP at or above *khz.
+ */
+static int mcupm_cpufreq_active_power(struct device *cpu_dev, unsigned long *uw,
+				      unsigned long *khz)
+{
+	struct mcupm_cpufreq *priv = cpufreq_get_driver_data();
+	struct cpufreq_policy *policy = cpufreq_cpu_get_raw(cpu_dev->id);
+	unsigned long cluster;
+	u32 coeff, mv;
+	u64 power;
+	int i, ret;
+
+	if (!policy)
+		return -EINVAL;
+
+	ret = of_property_read_u32(cpu_dev->of_node, "dynamic-power-coefficient",
+				   &coeff);
+	if (ret)
+		return ret;
+
+	cluster = (unsigned long)policy->driver_data;
+	for (i = NR_OPP - 1; i >= 0; i--) {
+		unsigned int freq = priv->table[cluster][i].frequency;
+
+		if (freq != CPUFREQ_ENTRY_INVALID && freq >= *khz)
+			break;
+	}
+	if (i < 0)
+		return -EINVAL;
+
+	*khz = priv->table[cluster][i].frequency;
+	mv = priv->vproc[cluster][i] * VPROC_STEP_UV / 1000;
+	/* coefficient in uW/MHz/V^2 */
+	power = (u64)coeff * priv->soc->opp[cluster][i].mhz * mv * mv;
+	*uw = div_u64(power, 1000000);
+
+	return 0;
+}
+
+static void mcupm_cpufreq_register_em(struct cpufreq_policy *policy)
+{
+	struct em_data_callback em_cb = EM_DATA_CB(mcupm_cpufreq_active_power);
+	struct mcupm_cpufreq *priv = cpufreq_get_driver_data();
+	unsigned long cluster = (unsigned long)policy->driver_data;
+
+	em_dev_register_perf_domain(get_cpu_device(policy->cpu),
+				    NR_OPP - priv->soc->max_opp[cluster],
+				    &em_cb, policy->cpus, true);
+}
+
 static struct cpufreq_driver mcupm_cpufreq_driver = {
 	.flags		= CPUFREQ_NEED_INITIAL_FREQ_CHECK |
 			  CPUFREQ_HAVE_GOVERNOR_PER_POLICY |
@@ -407,6 +462,7 @@ static struct cpufreq_driver mcupm_cpufreq_driver = {
 	.fast_switch	= mcupm_cpufreq_fast_switch,
 	.get		= mcupm_cpufreq_get,
 	.init		= mcupm_cpufreq_init,
+	.register_em	= mcupm_cpufreq_register_em,
 	.name		= "mcupm-cpufreq",
 };
 

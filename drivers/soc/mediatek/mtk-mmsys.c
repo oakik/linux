@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/reset-controller.h>
 #include <linux/soc/mediatek/mtk-mmsys.h>
 
@@ -157,6 +158,8 @@ static const struct mtk_mmsys_driver_data mt8365_mmsys_driver_data = {
 	.num_routes = ARRAY_SIZE(mt8365_mmsys_routing_table),
 };
 
+struct mt6877_mmsys_ctx;
+
 struct mtk_mmsys {
 	void __iomem *regs;
 	const struct mtk_mmsys_driver_data *data;
@@ -165,6 +168,7 @@ struct mtk_mmsys {
 	spinlock_t lock; /* protects mmsys_sw_rst_b reg */
 	struct reset_controller_dev rcdev;
 	struct cmdq_client_reg cmdq_base;
+	struct mt6877_mmsys_ctx *mt6877_ctx;
 };
 
 static void mtk_mmsys_update_bits(struct mtk_mmsys *mmsys, u32 offset, u32 mask, u32 val,
@@ -393,6 +397,156 @@ static const struct reset_control_ops mtk_mmsys_reset_ops = {
 	.reset = mtk_mmsys_reset,
 };
 
+/*
+ * MT6877: set up by the bootloader, not written by any driver here, and lost
+ * when the display power domain goes off. Without them the display stays black
+ * after power-on (CCORR0, fixed in the path, falls back to 480x800 and leaves
+ * the mutex). Keep the bootloader's values until the drivers set their own.
+ */
+#define MT6877_CG_NUM	3
+/* status; set (gate) is at +4, clear (run) at +8 */
+static const u16 mt6877_cg_sta[MT6877_CG_NUM] = { 0x100, 0x110, 0x1a0 };
+
+static const struct {
+	u32 base;
+	u16 first;
+	u16 num;
+} mt6877_boot_regs[] = {
+	/* memory bus (SMI): what the vendor kernel rewrites after power-on */
+	{ 0x14002000, 0x100, 9 },	/* common: L1LEN, L1ARB0-7 */
+	{ 0x14002000, 0x220, 1 },	/* BUS_SEL */
+	{ 0x14002000, 0x234, 3 },	/* M4U_TH, FIFO_TH1, FIFO_TH2 */
+	{ 0x14002000, 0x300, 1 },	/* DCM */
+	{ 0x14002000, 0x444, 1 },	/* DUMMY */
+	{ 0x1401b000, 0x100, 9 },	/* sub-common 0 */
+	{ 0x1401b000, 0x244, 1 },	/* PREULTRA_MASK1 */
+	{ 0x1401b000, 0x300, 1 },
+	{ 0x1401b000, 0x444, 1 },
+	{ 0x1401c000, 0x100, 9 },	/* sub-common 1 */
+	{ 0x1401c000, 0x244, 1 },
+	{ 0x1401c000, 0x300, 1 },
+	{ 0x1401c000, 0x444, 1 },
+	{ 0x14003000, 0x024, 1 },	/* larb 0: CMD_THRT_CON */
+	{ 0x14003000, 0x040, 1 },	/* SW_FLAG */
+	{ 0x14003000, 0x200, 5 },	/* OSTDL per port */
+	{ 0x14003000, 0x380, 5 },	/* NON_SEC_CON per port */
+	{ 0x14004000, 0x024, 1 },	/* larb 1 */
+	{ 0x14004000, 0x040, 1 },
+	{ 0x14004000, 0x200, 7 },
+	{ 0x14004000, 0x380, 7 },
+	/* mutex 0 members no component drives: CCORR0, DSI0, PWM0 */
+	{ 0x14001000, 0x030, 1 },
+	{ 0x1400b000, 0x030, 1 },	/* CCORR0: SIZE */
+	{ 0x1400b000, 0x0a0, 1 },	/* shadow register control */
+	/* request thresholds */
+	{ 0x14005000, 0x024, 1 },	/* OVL0: DATAPATH_CON */
+	{ 0x14005000, 0x1f4, 3 },	/* GREQ_NUM, GREQ_URG_NUM, ULTRA_SRC */
+	{ 0x14005000, 0x210, 8 },	/* BUF_LOW0-3, BUF_HIGH0-3 */
+	{ 0x14006000, 0x024, 1 },	/* OVL0_2L */
+	{ 0x14006000, 0x1f4, 3 },
+	{ 0x14006000, 0x210, 2 },
+	{ 0x14006000, 0x220, 2 },
+	{ 0x14007000, 0x030, 2 },	/* RDMA0: MEM_GMC_S0, S1 */
+	{ 0x14007000, 0x03c, 1 },	/* MEM_GMC_S2 */
+	{ 0x14007000, 0x0a8, 2 },	/* THRESHOLD_FOR_SODI, _DVFS */
+	{ 0x14007000, 0x0bc, 1 },	/* SHADOW_UPDATE */
+	{ 0x14007000, 0x0d0, 4 },	/* DVFS and DRS settings */
+	{ 0x14007000, 0x0e8, 1 },	/* MEM_GMC_S3 */
+	{ 0x14007000, 0x1a8, 1 },	/* GREQ_URG_NUM_SEL */
+};
+
+struct mt6877_mmsys_ctx {
+	u32 cg[MT6877_CG_NUM];
+	bool saved;
+	unsigned int num;
+	struct {
+		void __iomem *addr;
+		u32 val;
+	} reg[] __counted_by(num);
+};
+
+static int mt6877_mmsys_ctx_init(struct device *dev, struct mtk_mmsys *mmsys)
+{
+	struct mt6877_mmsys_ctx *ctx;
+	unsigned int i, j, n = 0;
+
+	for (i = 0; i < ARRAY_SIZE(mt6877_boot_regs); i++)
+		n += mt6877_boot_regs[i].num;
+
+	ctx = devm_kzalloc(dev, struct_size(ctx, reg, n), GFP_KERNEL);
+	if (!ctx)
+		return -ENOMEM;
+	ctx->num = n;
+
+	for (i = 0, n = 0; i < ARRAY_SIZE(mt6877_boot_regs); i++) {
+		void __iomem *base = devm_ioremap(dev, mt6877_boot_regs[i].base +
+						  mt6877_boot_regs[i].first,
+						  mt6877_boot_regs[i].num * 4);
+
+		if (!base)
+			return -ENOMEM;
+		for (j = 0; j < mt6877_boot_regs[i].num; j++)
+			ctx->reg[n++].addr = base + j * 4;
+	}
+
+	mmsys->mt6877_ctx = ctx;
+	return 0;
+}
+
+/*
+ * The clock device is a child of this one, so no gate changes under us in the
+ * two callbacks. All clocks run while the other registers are accessed.
+ */
+static int mtk_mmsys_runtime_suspend(struct device *dev)
+{
+	struct mtk_mmsys *mmsys = dev_get_drvdata(dev);
+	struct mt6877_mmsys_ctx *ctx = mmsys->mt6877_ctx;
+	unsigned int i;
+
+	if (!ctx)
+		return 0;
+
+	for (i = 0; i < MT6877_CG_NUM; i++) {
+		ctx->cg[i] = readl(mmsys->regs + mt6877_cg_sta[i]);
+		writel(~0, mmsys->regs + mt6877_cg_sta[i] + 8);
+	}
+	for (i = 0; i < ctx->num; i++)
+		ctx->reg[i].val = readl(ctx->reg[i].addr);
+	for (i = 0; i < MT6877_CG_NUM; i++)
+		writel(ctx->cg[i], mmsys->regs + mt6877_cg_sta[i] + 4);
+	ctx->saved = true;
+
+	return 0;
+}
+
+static int mtk_mmsys_runtime_resume(struct device *dev)
+{
+	struct mtk_mmsys *mmsys = dev_get_drvdata(dev);
+	struct mt6877_mmsys_ctx *ctx = mmsys->mt6877_ctx;
+	unsigned int i, n = 0;
+
+	if (!ctx || !ctx->saved)
+		return 0;
+
+	for (i = 0; i < MT6877_CG_NUM; i++)
+		writel(~0, mmsys->regs + mt6877_cg_sta[i] + 8);
+	for (i = 0; i < ctx->num; i++) {
+		if (readl(ctx->reg[i].addr) == ctx->reg[i].val)
+			continue;
+		writel(ctx->reg[i].val, ctx->reg[i].addr);
+		n++;
+	}
+	for (i = 0; i < MT6877_CG_NUM; i++)
+		writel(ctx->cg[i], mmsys->regs + mt6877_cg_sta[i] + 4);
+	dev_dbg(dev, "restored %u of %u bootloader settings\n", n, ctx->num);
+
+	return 0;
+}
+
+static const struct dev_pm_ops mtk_mmsys_pm_ops = {
+	RUNTIME_PM_OPS(mtk_mmsys_runtime_suspend, mtk_mmsys_runtime_resume, NULL)
+};
+
 static int mtk_mmsys_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -434,6 +588,16 @@ static int mtk_mmsys_probe(struct platform_device *pdev)
 		dev_dbg(dev, "No mediatek,gce-client-reg!\n");
 
 	platform_set_drvdata(pdev, mmsys);
+
+	if (of_device_is_compatible(dev->of_node, "mediatek,mt6877-mmsys")) {
+		ret = mt6877_mmsys_ctx_init(dev, mmsys);
+		if (ret)
+			return ret;
+		/* the clock and DRM devices below keep the power domain on */
+		ret = devm_pm_runtime_enable(dev);
+		if (ret)
+			return ret;
+	}
 
 	clks = platform_device_register_data(&pdev->dev, mmsys->data->clk_driver,
 					     PLATFORM_DEVID_AUTO, NULL, 0);
@@ -495,6 +659,7 @@ static struct platform_driver mtk_mmsys_drv = {
 	.driver = {
 		.name = "mtk-mmsys",
 		.of_match_table = of_match_mtk_mmsys,
+		.pm = pm_ptr(&mtk_mmsys_pm_ops),
 	},
 	.probe = mtk_mmsys_probe,
 	.remove = mtk_mmsys_remove,
